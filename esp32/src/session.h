@@ -11,6 +11,7 @@ struct SessionInfo {
     int      highlights;
     float    last_highlight;  // seconds into the recording, -1 if none
     float    hours_left;      // SD space left at the recording format's data rate
+    uint64_t bytes_left;      // SD space left, estimated from the bytes written
     float    dropped_seconds;
 };
 

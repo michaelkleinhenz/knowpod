@@ -191,6 +191,21 @@ String format_duration(float seconds)
     return buf;
 }
 
+String format_capacity(uint64_t free_bytes)
+{
+    if (!free_bytes) return "SD card full";
+    char space[16], time[16];
+    double gb = free_bytes / 1e9;
+    if (gb >= 10) snprintf(space, sizeof(space), "%.0f GB", gb);
+    else if (gb >= 1) snprintf(space, sizeof(space), "%.1f GB", gb);
+    else snprintf(space, sizeof(space), "%.0f MB", free_bytes / 1e6);
+    uint32_t minutes = (uint32_t)(free_bytes / REC_FILE_BYTES_PER_SEC / 60);
+    if (minutes < 60) snprintf(time, sizeof(time), "%u min", minutes);
+    else if (minutes < 600) snprintf(time, sizeof(time), "%u:%02u h", minutes / 60, minutes % 60);
+    else snprintf(time, sizeof(time), "%u h", minutes / 60);
+    return String(space) + " · " + time;
+}
+
 String recording_display_date(uint32_t unix_time, bool compact)
 {
     if (!unix_time) return "Unknown date";

@@ -72,9 +72,8 @@ public:
         draw_text(MARGIN, y, hl.c_str(), FONT_BODY);
 
         y += line_height(FONT_BODY) + 8;
-        char space[48];
-        snprintf(space, sizeof(space), "SD card: %.0f h left", info.hours_left);
-        draw_text(MARGIN, y, space, FONT_BODY);
+        String space = "SD card: " + format_capacity(info.bytes_left) + " left";
+        draw_text(MARGIN, y, space.c_str(), FONT_BODY);
 
         if (info.dropped_seconds > 0) {
             y += line_height(FONT_BODY) + 8;
@@ -289,6 +288,7 @@ void RecordingScreen::draw_strip(const SessionInfo &info, const LiveView &v)
     if (v.state == LIVE_OFFLINE) state += ", saving to SD";
     String hl = String(info.highlights) + (info.highlights == 1 ? " highlight" : " highlights");
     if (info.dropped_seconds > 0) hl = String(info.dropped_seconds, 1) + " s lost (SD)";
+    hl += " · " + format_capacity(info.bytes_left) + " left";
     int rx = SCREEN_W - MARGIN;
     draw_text(rx - text_width(state.c_str(), FONT_MEDIUM), y + 26, state.c_str(), FONT_MEDIUM);
     draw_text(rx - text_width(hl.c_str(), FONT_SMALL), y + 52, hl.c_str(), FONT_SMALL);

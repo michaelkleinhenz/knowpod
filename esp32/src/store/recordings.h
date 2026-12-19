@@ -66,3 +66,5 @@ String recording_display_title(const RecordingInfo &info, bool compact = false);
 String recording_display_date(uint32_t unix_time, bool compact = false);           // "Wed 24.09.2026 14:30"
 String recording_state_label(const RecordingInfo &info);     // "Uploaded", "Upload 40%", ...
 String format_duration(float seconds);                       // "1:02:03"
+// Space left and the recording time it holds at the audio format's data rate
+String format_capacity(uint64_t free_bytes);                 // "29.1 GB · 2010 h"
