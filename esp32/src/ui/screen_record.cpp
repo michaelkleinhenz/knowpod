@@ -283,13 +283,20 @@ void RecordingScreen::draw_strip(const SessionInfo &info, const LiveView &v)
     pulse = !pulse;
     draw_text(MARGIN + 38, cy + 12, format_duration(info.seconds).c_str(), FONT_TITLE);
 
-    // Right: live state and highlights, two short lines
+    int timer_end = text_width(format_duration(info.seconds).c_str(), FONT_TITLE) + MARGIN + 38;
+
+    // Right: live state and highlights, two short lines, clear of the timer. The space
+    // left on the SD card shortens to the recording time, or goes, when it doesn't fit.
     String state = T(live_state_label(v.state));
     if (v.state == LIVE_OFFLINE) state += T(", saving to SD");
     String hl = TN(info.highlights, "%1 highlight", "%1 highlights");
     if (info.dropped_seconds > 0) hl = TF("%1 s lost (SD)", String(info.dropped_seconds, 1));
-    hl += " · " + TF("%1 left", format_capacity(info.bytes_left));
     int rx = SCREEN_W - MARGIN;
+    int room = rx - timer_end - 16;
+    String full = hl + " · " + capacity_left(info.bytes_left);
+    String brief = hl + " · " + capacity_left(info.bytes_left, true);
+    if (text_width(full.c_str(), FONT_SMALL) <= room) hl = full;
+    else if (text_width(brief.c_str(), FONT_SMALL) <= room) hl = brief;
     draw_text(rx - text_width(state.c_str(), FONT_MEDIUM), y + 26, state.c_str(), FONT_MEDIUM);
     draw_text(rx - text_width(hl.c_str(), FONT_SMALL), y + 52, hl.c_str(), FONT_SMALL);
     if (v.state == LIVE_ON) {
@@ -350,7 +357,7 @@ void RecordingScreen::draw_section_header(int y, const char *label, const String
 void RecordingScreen::draw_transcript(int top, int bottom, const LiveView &v)
 {
     GFXcanvas1 &g = gfx();
-    draw_section_header(top, "TRANSCRIPT", layout == SHOW_BOTH ? String() : String("Up/Down: switch view"));
+    draw_section_header(top, "TRANSCRIPT", layout == SHOW_BOTH ? String() : String(T("Up/Down: switch view")));
     int y0 = top + 36;
     int width = SCREEN_W - 2 * MARGIN;
     int lh = line_height(FONT_BODY);

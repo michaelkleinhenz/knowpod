@@ -7,7 +7,8 @@
 
 // Portrait drawing surface on top of the e-paper driver. Text is UTF-8;
 // the fonts cover Latin-1 and Latin Extended-A (Latin-1 only on the Sticky, whose
-// light Free Universal fonts have no more).
+// light Free Universal fonts have no more). Other characters are drawn as a plain
+// stand-in ("..." for an ellipsis) or "?".
 
 #if defined(SCREEN_LARGE)
 #define SCREEN_W  480

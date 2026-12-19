@@ -428,7 +428,7 @@ public:
         draw_text(r.x + 162, cy + 28, T(live_wanted() ? "with live transcript" : "transcribed after upload"),
                   FONT_SMALL, fg);
         // What still fits on the SD card
-        String cap = sdcard_mounted() ? TF("%1 left", format_capacity(sdcard_free_bytes())) : String(T("No SD card"));
+        String cap = sdcard_mounted() ? capacity_left(sdcard_free_bytes()) : String(T("No SD card"));
         draw_text(r.x + 162, cy + 54, cap.c_str(), FONT_SMALL, fg);
 
         // Recordings
