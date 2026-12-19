@@ -308,7 +308,7 @@ public:
         for (int i = first; i < (int)kinds.size() && i < first + rows; i++) {
             if (kinds[i].type != Row::NETWORK || kinds[i].rssi == 0) continue;
             int y = list.top + (i - first) * 84;
-            draw_bars(SCREEN_W - MARGIN - 34, y + 54, kinds[i].rssi, i == list.selected ? PAPER : INK);
+            draw_bars(SCREEN_W - MARGIN - 34, y + 54, kinds[i].rssi, list.is_highlighted(i) ? PAPER : INK);
         }
     }
 

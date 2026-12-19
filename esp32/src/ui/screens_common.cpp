@@ -143,6 +143,7 @@ public:
     {
         for (const String &o : options) list.items.push_back({o, ""});
         list.selected = constrain(selected, 0, (int)options.size() - 1);
+        list.highlight = true;  // marks the current choice
     }
 
     void draw() override
