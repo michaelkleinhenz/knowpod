@@ -237,11 +237,11 @@ void RecordingScreen::draw_strip(const SessionInfo &info, const LiveView &v)
     String hl = String(info.highlights) + (info.highlights == 1 ? " highlight" : " highlights");
     if (info.dropped_seconds > 0) hl = String(info.dropped_seconds, 1) + " s lost (SD)";
     int rx = SCREEN_W - MARGIN;
-    draw_text(rx - text_width(state.c_str(), FONT_BOLD), y + 26, state.c_str(), FONT_BOLD);
+    draw_text(rx - text_width(state.c_str(), FONT_MEDIUM), y + 26, state.c_str(), FONT_MEDIUM);
     draw_text(rx - text_width(hl.c_str(), FONT_SMALL), y + 52, hl.c_str(), FONT_SMALL);
     if (v.state == LIVE_ON) {
         // A small "on air" mark beside the state
-        int mx = rx - text_width(state.c_str(), FONT_BOLD) - 22;
+        int mx = rx - text_width(state.c_str(), FONT_MEDIUM) - 22;
         g.drawCircle(mx + 6, y + 19, 6, INK);
         g.fillCircle(mx + 6, y + 19, 3, INK);
     }
@@ -251,17 +251,33 @@ void RecordingScreen::draw_strip(const SessionInfo &info, const LiveView &v)
     draw_button(stop_rect(), "Stop", true);
     // A square stop symbol on the button, left of its label
     Rect s = stop_rect();
-    int lw = text_width("Stop", FONT_BOLD);
+    int lw = text_width("Stop", FONT_MEDIUM);
     int sx = s.x + (s.w - lw) / 2 - 28;
     g.fillRect(sx, s.y + s.h / 2 - 8, 16, 16, PAPER);
 #endif
+#ifndef LIGHT_UI
     g.fillRect(0, STRIP_TOP + STRIP_H, SCREEN_W, 2, INK);
+#endif
 }
 
 // A label tab on the left, a note on the right, and a hairline
 void RecordingScreen::draw_section_header(int y, const char *label, const String &right)
 {
     GFXcanvas1 &g = gfx();
+#ifdef LIGHT_UI
+    // Spaced-out small caps label, a note on the right, a hairline below
+    int x = MARGIN;
+    for (const char *p = label; *p; p++) {
+        char ch[2] = {*p, 0};
+        x = draw_text(x, y + 18, ch, FONT_SMALL) + 3;
+    }
+    if (!right.isEmpty()) {
+        String r = fit_text(right, FONT_SMALL, SCREEN_W - MARGIN - x - 16);
+        draw_text(SCREEN_W - MARGIN - text_width(r.c_str(), FONT_SMALL), y + 18, r.c_str(), FONT_SMALL);
+    }
+    g.drawFastHLine(MARGIN, y + 27, SCREEN_W - 2 * MARGIN, INK);
+    return;
+#endif
     int w = text_width(label, FONT_SMALL) + 20;
     g.fillRoundRect(MARGIN - 6, y, w, 26, 8, INK);
     draw_text(MARGIN + 4, y + 20, label, FONT_SMALL, PAPER);
@@ -335,7 +351,7 @@ void RecordingScreen::draw_summary(int top, int bottom, const LiveView &v)
         return;
     }
     if (!v.summary_title.isEmpty())
-        y = draw_paragraph(MARGIN, y, width, v.summary_title, FONT_BOLD, bottom) + 4;
+        y = draw_paragraph(MARGIN, y, width, v.summary_title, FONT_MEDIUM, bottom) + 4;
 
     int pos = 0;
     const String &md = v.summary;

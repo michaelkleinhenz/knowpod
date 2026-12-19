@@ -24,6 +24,7 @@
 #define PIN_TP_RST    41
 #define PIN_TP_EN     42
 #define HAS_TOUCH     1
+#define LIGHT_UI      1    // thin lines, light fonts, pill buttons
 
 // PDM microphone; no speaker, only a buzzer
 #define PIN_MIC_CLK   19

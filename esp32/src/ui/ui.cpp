@@ -71,6 +71,17 @@ void ui_dirty(bool clean_refresh)
 static void draw_battery(int x, int y, int percent, bool charging)
 {
     GFXcanvas1 &g = gfx();
+#ifdef LIGHT_UI
+    // Thin rounded outline with a slim level bar
+    g.drawRoundRect(x, y + 1, 30, 14, 4, INK);
+    g.fillRoundRect(x + 31, y + 5, 2, 6, 1, INK);
+    if (percent > 0) g.fillRoundRect(x + 3, y + 4, max(2, 24 * percent / 100), 8, 2, INK);
+    if (charging) {
+        g.fillTriangle(x + 17, y + 2, x + 10, y + 9, x + 15, y + 9, PAPER);
+        g.fillTriangle(x + 13, y + 14, x + 20, y + 7, x + 15, y + 7, PAPER);
+    }
+    return;
+#endif
     g.drawRect(x, y, 30, 16, INK);
     g.fillRect(x + 30, y + 4, 3, 8, INK);
     if (percent > 0) g.fillRect(x + 2, y + 2, 26 * percent / 100, 12, INK);
@@ -82,7 +93,11 @@ static void draw_battery(int x, int y, int percent, bool charging)
 
 static void draw_status_bar()
 {
+#ifdef LIGHT_UI
+    draw_text(MARGIN, 30, clock_format("%H:%M").c_str(), FONT_MEDIUM);
+#else
     draw_text(MARGIN, 30, clock_format("%H:%M").c_str(), FONT_BOLD);
+#endif
 
     String center = session_active() ? String("REC") : ble_status_short();
     if (center.isEmpty()) center = worker_status_short();
@@ -104,7 +119,9 @@ static void draw_status_bar()
         x -= text_width(net, FONT_SMALL) + 14;
         draw_text(x, 29, net, FONT_SMALL);
     }
+#ifndef LIGHT_UI
     gfx().fillRect(0, STATUS_H, SCREEN_W, 2, INK);
+#endif
 }
 
 #else
@@ -166,7 +183,9 @@ void ui_render(bool force)
         top->draw();
         const char *hint = top->hint();
         if (hint && *hint) {
-#if SCREEN_H >= 400
+#if defined(LIGHT_UI)
+            // no rule: the hint floats at the bottom
+#elif SCREEN_H >= 400
             gfx().fillRect(0, HINT_Y - 28, SCREEN_W, 1, INK);
 #else
             gfx().fillRect(0, HINT_Y - 13, SCREEN_W, 1, INK);
@@ -199,34 +218,40 @@ String fit_text(const String &text, Font font, int width)
 void draw_button(const Rect &r, const String &label, bool filled, Font font)
 {
     GFXcanvas1 &g = gfx();
+#ifdef LIGHT_UI
+    // Pill: filled for the main action, a hairline outline otherwise
+    int radius = r.h / 2;
+    if (font == FONT_BOLD) font = FONT_MEDIUM;
+    if (filled) g.fillRoundRect(r.x, r.y, r.w, r.h, radius, INK);
+    else g.drawRoundRect(r.x, r.y, r.w, r.h, radius, INK);
+#else
     int radius = min(14, r.h / 2);
     if (filled) g.fillRoundRect(r.x, r.y, r.w, r.h, radius, INK);
     else {
         g.drawRoundRect(r.x, r.y, r.w, r.h, radius, INK);
         g.drawRoundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, radius - 1, INK);
     }
+#endif
     String t = fit_text(label, font, r.w - 16);
     draw_text(r.x + (r.w - text_width(t.c_str(), font)) / 2, r.y + (r.h + font_ascent(font)) / 2 - 1, t.c_str(), font,
               filled ? PAPER : INK);
 }
 
 #ifdef HAS_TOUCH
-#define BACK_W  56
+#define BACK_W  44
 bool back_zone(int x, int y)
 {
     return !ui_is_root() && x < BACK_W + MARGIN && y > STATUS_H && y < CONTENT_TOP;
 }
 
-// A chevron in a circle, left of the title
+// A thin chevron left of the title
 static void draw_back_arrow(int cy)
 {
     GFXcanvas1 &g = gfx();
-    int cx = MARGIN + 18;
-    g.drawCircle(cx, cy, 18, INK);
-    g.drawCircle(cx, cy, 17, INK);
-    for (int t = -1; t <= 1; t++) {
-        g.drawLine(cx + 4 + t, cy - 9, cx - 5 + t, cy, INK);
-        g.drawLine(cx - 5 + t, cy, cx + 4 + t, cy + 9, INK);
+    int cx = MARGIN + 12;
+    for (int t = 0; t <= 1; t++) {
+        g.drawLine(cx + 8 + t, cy - 14, cx - 4 + t, cy, INK);
+        g.drawLine(cx - 4 + t, cy, cx + 8 + t, cy + 14, INK);
     }
 }
 #else
@@ -289,16 +314,28 @@ void ListView::draw()
         int y = top + (i - first) * row_h;
         bool sel = i == selected;
         uint16_t fg = sel ? PAPER : INK;
+#ifdef LIGHT_UI
+        // Open rows with hairline separators; the selected one is a soft filled card
+        Font tf = FONT_MEDIUM;
+        corner = 18;
+        if (sel) g.fillRoundRect(MARGIN - pad_x, y + pad_y, SCREEN_W - 2 * MARGIN + 2 * pad_x,
+                                 row_h - 2 * pad_y, corner, INK);
+        else if (i + 1 < first + rows && i + 1 < (int)items.size() && i + 1 != selected)
+            g.drawFastHLine(MARGIN + 6, y + row_h - 1, SCREEN_W - 2 * MARGIN - 12, INK);
+#else
+        Font tf = FONT_BOLD;
         if (sel) g.fillRoundRect(MARGIN - pad_x, y + pad_y, SCREEN_W - 2 * MARGIN + 2 * pad_x,
                                  row_h - 2 * pad_y, corner, INK);
         else     g.drawRoundRect(MARGIN - pad_x, y + pad_y, SCREEN_W - 2 * MARGIN + 2 * pad_x,
                                  row_h - 2 * pad_y, corner, INK);
+#endif
 
-        String title = fit_text(items[i].title, FONT_BOLD, SCREEN_W - 2 * MARGIN - 2 * pad_x);
-        int ty = two_lines ? y + 12 + font_ascent(FONT_BOLD) : y + (row_h + font_ascent(FONT_BOLD)) / 2;
-        draw_text(MARGIN + 6, ty, title.c_str(), FONT_BOLD, fg);
+        String title = fit_text(items[i].title, tf, SCREEN_W - 2 * MARGIN - 2 * pad_x);
+        int ty = two_lines ? y + 12 + font_ascent(tf) : y + (row_h + font_ascent(tf)) / 2;
+        draw_text(MARGIN + 6, ty, title.c_str(), tf, fg);
         if (two_lines)
-            draw_text(MARGIN + 6, ty + line_height(FONT_SMALL) + 4, items[i].subtitle.c_str(), FONT_SMALL, fg);
+            draw_text(MARGIN + 6, ty + line_height(FONT_SMALL) + 4,
+                      fit_text(items[i].subtitle, FONT_SMALL, SCREEN_W - 2 * MARGIN - 12).c_str(), FONT_SMALL, fg);
     }
 
     int pages = (items.size() + rows - 1) / rows;

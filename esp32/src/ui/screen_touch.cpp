@@ -36,8 +36,7 @@ public:
 
         // Text field with the cursor at the end; long text shows its end
         Rect f = field();
-        g.drawRoundRect(f.x, f.y, f.w, f.h, 12, INK);
-        g.drawRoundRect(f.x + 1, f.y + 1, f.w - 2, f.h - 2, 11, INK);
+        g.drawRoundRect(f.x, f.y, f.w, f.h, f.h / 2, INK);
         int text_w = f.w - 24 - (password ? toggle().w + 8 : 0);
         int base = f.y + (f.h + font_ascent(FONT_BODY)) / 2 - 2;
         int x;
@@ -59,19 +58,11 @@ public:
         for (const Key &k : layout()) {
             Rect r = key_rect(k);
             bool filled = k.code == DONE || (k.code == SHIFT && (shift || caps));
-            if (k.code == DONE || k.code == SHIFT || k.code == BACKSPACE || k.code == MODE) {
-                if (filled) g.fillRoundRect(r.x, r.y, r.w, r.h, 10, INK);
-                else {
-                    g.drawRoundRect(r.x, r.y, r.w, r.h, 10, INK);
-                    g.drawRoundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 9, INK);
-                }
-            } else {
-                g.drawRoundRect(r.x, r.y, r.w, r.h, 10, INK);
-                g.fillRect(r.x + 6, r.y + r.h - 2, r.w - 12, 2, INK);  // keycap edge
-            }
+            if (filled) g.fillRoundRect(r.x, r.y, r.w, r.h, 14, INK);
+            else g.drawRoundRect(r.x, r.y, r.w, r.h, 14, INK);
             uint16_t c = filled ? PAPER : INK;
             String label = key_label(k);
-            Font font = label.length() > 1 ? FONT_SMALL : FONT_BOLD;
+            Font font = label.length() > 1 ? FONT_SMALL : FONT_MEDIUM;
             if (k.code == SHIFT) draw_shift_icon(r, c);
             else if (k.code == BACKSPACE) draw_backspace_icon(r, c);
             else draw_text(r.x + (r.w - text_width(label.c_str(), font)) / 2,
@@ -178,21 +169,26 @@ private:
     {
         GFXcanvas1 &g = gfx();
         int cx = r.x + r.w / 2, cy = r.y + r.h / 2;
-        g.fillTriangle(cx, cy - 14, cx - 13, cy + 1, cx + 13, cy + 1, c);
-        g.fillRect(cx - 6, cy, 13, 12, c);
+        g.drawLine(cx, cy - 13, cx - 12, cy, c);
+        g.drawLine(cx, cy - 13, cx + 12, cy, c);
+        g.drawFastHLine(cx - 12, cy, 6, c);
+        g.drawFastHLine(cx + 7, cy, 6, c);
+        g.drawFastVLine(cx - 6, cy, 11, c);
+        g.drawFastVLine(cx + 6, cy, 11, c);
+        g.drawFastHLine(cx - 6, cy + 11, 13, c);
     }
 
     static void draw_backspace_icon(const Rect &r, uint16_t c)
     {
         GFXcanvas1 &g = gfx();
         int cx = r.x + r.w / 2, cy = r.y + r.h / 2;
-        g.fillTriangle(cx - 20, cy, cx - 9, cy - 11, cx - 9, cy + 11, c);
-        g.fillRect(cx - 9, cy - 11, 26, 23, c);
-        uint16_t bg = c == INK ? PAPER : INK;
-        for (int t = -1; t <= 1; t++) {
-            g.drawLine(cx - 2 + t, cy - 6, cx + 10 + t, cy + 6, bg);
-            g.drawLine(cx - 2 + t, cy + 6, cx + 10 + t, cy - 6, bg);
-        }
+        g.drawLine(cx - 20, cy, cx - 9, cy - 11, c);
+        g.drawLine(cx - 20, cy, cx - 9, cy + 11, c);
+        g.drawFastHLine(cx - 9, cy - 11, 26, c);
+        g.drawFastHLine(cx - 9, cy + 11, 26, c);
+        g.drawFastVLine(cx + 17, cy - 11, 23, c);
+        g.drawLine(cx - 2, cy - 5, cx + 8, cy + 5, c);
+        g.drawLine(cx - 2, cy + 5, cx + 8, cy - 5, c);
     }
 
     void press(const Key &k, bool long_press)
@@ -371,7 +367,7 @@ private:
             String sub = r.ssid == connected ? "Connected" : s ? "Saved" : r.secured ? "Password" : "Open";
             sub += " · " + signal_label(r.rssi) + " signal";
             kinds.push_back({Row::NETWORK, r.ssid, r.rssi, r.secured, s});
-            list.items.push_back({fit_text(r.ssid, FONT_BOLD, SCREEN_W - 2 * MARGIN - 60), sub});
+            list.items.push_back({fit_text(r.ssid, FONT_MEDIUM, SCREEN_W - 2 * MARGIN - 60), sub});
         }
         for (const WifiNetwork &n : saved) {
             bool in_range = false;
@@ -555,7 +551,7 @@ public:
         list.bottom = button().y - 10;
         list.selected = constrain(list.selected, 0, (int)list.items.size() - 1);
         list.draw();
-        draw_button(button(), signed_in ? "Sign out" : "Sign in", !signed_in, FONT_TITLE);
+        draw_button(button(), signed_in ? "Sign out" : "Sign in", !signed_in, FONT_MEDIUM);
         if (signed_in)
             draw_paragraph(MARGIN, button().y + button().h + 14, SCREEN_W - 2 * MARGIN,
                            "Recordings upload to this account. Changing the server signs the device out.",

@@ -378,25 +378,31 @@ private:
 #ifdef HAS_TOUCH
 // ── Touch home screen: a big Record tile and two smaller ones ──
 
+// Thin line icons
 static void draw_list_icon(int cx, int cy, uint16_t c)
 {
     GFXcanvas1 &g = gfx();
     for (int i = -1; i <= 1; i++) {
-        g.fillCircle(cx - 22, cy + i * 16, 4, c);
-        g.fillRoundRect(cx - 12, cy + i * 16 - 3, 36, 7, 3, c);
+        g.drawCircle(cx - 20, cy + i * 14, 3, c);
+        g.drawFastHLine(cx - 10, cy + i * 14, 32, c);
+        g.drawFastHLine(cx - 10, cy + i * 14 + 1, 32, c);
     }
 }
 
-static void draw_gear_icon(int cx, int cy, uint16_t c, uint16_t bg)
+// Three sliders with knobs
+static void draw_sliders_icon(int cx, int cy, uint16_t c, uint16_t bg)
 {
     GFXcanvas1 &g = gfx();
-    for (int i = 0; i < 8; i++) {
-        float a = i * PI / 4;
-        int x = cx + cosf(a) * 21, y = cy + sinf(a) * 21;
-        g.fillCircle(x, y, 6, c);
+    static const int knob[] = {-10, 8, -2};
+    for (int i = -1; i <= 1; i++) {
+        int y = cy + i * 14;
+        g.drawFastHLine(cx - 22, y, 44, c);
+        g.drawFastHLine(cx - 22, y + 1, 44, c);
+        int kx = cx + knob[i + 1];
+        g.fillCircle(kx, y, 6, bg);
+        g.drawCircle(kx, y, 6, c);
+        g.drawCircle(kx, y, 5, c);
     }
-    g.fillCircle(cx, cy, 20, c);
-    g.fillCircle(cx, cy, 8, bg);
 }
 
 class TouchHomeScreen : public Screen {
@@ -411,13 +417,12 @@ public:
         bool sel = selected == 0;
         uint16_t fg = sel ? PAPER : INK, bg = sel ? INK : PAPER;
         frame(r, sel);
-        int cx = r.x + 90, cy = r.y + r.h / 2;
-        g.fillCircle(cx, cy, 46, fg);
-        g.fillCircle(cx, cy, 40, bg);
-        g.fillCircle(cx, cy, 26, fg);
-        draw_text(r.x + 166, cy - 6, "Record", FONT_TITLE, fg);
-        draw_text(r.x + 166, cy + 26, "Tap here or hold AI", FONT_SMALL, fg);
-        draw_text(r.x + 166, cy + 50, live_wanted() ? "Live transcript on" : "Transcribed after upload",
+        int cx = r.x + 86, cy = r.y + r.h / 2;
+        g.drawCircle(cx, cy, 44, fg);
+        g.drawCircle(cx, cy, 43, fg);
+        g.fillCircle(cx, cy, 24, fg);
+        draw_text(r.x + 160, cy - 4, "Record", FONT_TITLE, fg);
+        draw_text(r.x + 162, cy + 28, live_wanted() ? "with live transcript" : "transcribed after upload",
                   FONT_SMALL, fg);
 
         // Recordings
@@ -426,8 +431,8 @@ public:
         sel = selected == 1;
         fg = sel ? PAPER : INK;
         frame(r, sel);
-        draw_list_icon(r.x + r.w / 2, r.y + 48, fg);
-        draw_text(r.x + (r.w - text_width("Recordings", FONT_BOLD)) / 2, r.y + 108, "Recordings", FONT_BOLD, fg);
+        draw_list_icon(r.x + r.w / 2, r.y + 50, fg);
+        draw_text(r.x + (r.w - text_width("Recordings", FONT_MEDIUM)) / 2, r.y + 110, "Recordings", FONT_MEDIUM, fg);
         String sub = String(recs.size()) + " saved";
         draw_text(r.x + (r.w - text_width(sub.c_str(), FONT_SMALL)) / 2, r.y + 134, sub.c_str(), FONT_SMALL, fg);
 
@@ -437,8 +442,8 @@ public:
         fg = sel ? PAPER : INK;
         bg = sel ? INK : PAPER;
         frame(r, sel);
-        draw_gear_icon(r.x + r.w / 2, r.y + 48, fg, bg);
-        draw_text(r.x + (r.w - text_width("Settings", FONT_BOLD)) / 2, r.y + 108, "Settings", FONT_BOLD, fg);
+        draw_sliders_icon(r.x + r.w / 2, r.y + 50, fg, bg);
+        draw_text(r.x + (r.w - text_width("Settings", FONT_MEDIUM)) / 2, r.y + 110, "Settings", FONT_MEDIUM, fg);
         String acct = config_backend_enabled() ? String("Signed in") : String("Not signed in");
         draw_text(r.x + (r.w - text_width(acct.c_str(), FONT_SMALL)) / 2, r.y + 134, acct.c_str(), FONT_SMALL, fg);
 
@@ -496,7 +501,7 @@ public:
     }
 
     void on_back() override {}
-    const char *hint() override { return "Tap a tile · Hold the AI button to record"; }
+    const char *hint() override { return "Hold the AI button to record anytime"; }
 
 private:
     int selected = 0;
@@ -514,13 +519,8 @@ private:
     static void frame(const Rect &r, bool filled)
     {
         GFXcanvas1 &g = gfx();
-        if (filled) {
-            g.fillRoundRect(r.x, r.y, r.w, r.h, 18, INK);
-        } else {
-            g.drawRoundRect(r.x, r.y, r.w, r.h, 18, INK);
-            g.drawRoundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 17, INK);
-            g.fillRoundRect(r.x + 4, r.y + r.h - 2, r.w - 8, 4, 2, INK);  // a little depth
-        }
+        if (filled) g.fillRoundRect(r.x, r.y, r.w, r.h, 26, INK);
+        else g.drawRoundRect(r.x, r.y, r.w, r.h, 26, INK);
     }
 
     void open(int i)
