@@ -24,7 +24,10 @@
 //                              while no Wi-Fi is available (the app uploads them
 //                              to the backend with the device token)
 //   "web_enabled": true,       local web page whenever Wi-Fi is available
-//   "web_password": ""         generated when web access is first enabled
+//   "web_password": "",        generated when web access is first enabled
+//   "live": true,              stream recordings to the backend while recording for a live
+//                              transcript and summary on the screen (boards with PSRAM)
+//   "flip_screen": false       picture upside down (boards that can be held either way)
 // }
 //
 // All functions are thread-safe.
@@ -52,9 +55,19 @@ bool config_bluetooth_enabled();
 String config_backend_url();             // API base, no trailing slash
 String config_backend_token();
 bool config_backend_enabled();           // url and token set
+bool config_live_enabled();
+bool config_flip_screen();
 
 void config_set_sound_cues(bool on);
 void config_set_sleep_minutes(int minutes);
 void config_set_web_enabled(bool on);
 void config_set_bluetooth_enabled(bool on);
 void config_set_wifi(const std::vector<WifiNetwork> &networks);   // in priority order
+// Puts the network first in the list (replacing an entry with the same SSID)
+void config_add_wifi(const WifiNetwork &network);
+void config_remove_wifi(const String &ssid);
+// `account`: who signed the device in (shown on the screen only)
+void config_set_backend(const String &url, const String &token, const String &account = String());
+String config_backend_account();
+void config_set_live_enabled(bool on);
+void config_set_flip_screen(bool on);

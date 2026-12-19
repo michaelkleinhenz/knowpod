@@ -173,6 +173,49 @@ request with `highlights` also replaces them. The summary gets a "Highlights" se
 describing what was said at each moment; highlights sent after the summary was written
 appear in it after the next re-summarize.
 
+## Live transcription
+
+A device can stream a recording to the backend while it records, to show a live transcript
+and a running summary on its screen. The recording is still uploaded afterwards as described
+above; the live session only spares the backend from transcribing and summarizing it again.
+
+```http
+GET /api/v1/live?recordingId=20260926T101500Z-0042
+Authorization: Bearer kpd_…
+Upgrade: websocket
+```
+
+`recordingId` is the id the recording will later be uploaded with. The answer is `101
+Switching Protocols`, or `503 live_unavailable` when the server has no realtime transcription
+(it needs the ElevenLabs API key).
+
+Over the WebSocket the device sends:
+
+- binary messages with the recorded audio as 16 kHz mono 16-bit little-endian PCM (any size up
+  to 64 KB; the reference firmware sends 200 ms per message), in order;
+- the text message `{"type":"stop"}` once the recording ended and all audio is sent.
+
+The server sends JSON text messages:
+
+| `type`      | Fields             | Meaning                                                     |
+|-------------|--------------------|-------------------------------------------------------------|
+| `ready`     | `summary` (bool)   | The session runs; `summary` tells whether summaries follow  |
+| `partial`   | `text`             | The phrase being spoken, so far (replaced by the next one)  |
+| `committed` | `text`             | A finished phrase; append it to the transcript              |
+| `summary`   | `title`, `markdown`| The running summary of everything so far (replaces the last)|
+| `error`     | `text`             | The session failed and ends                                 |
+| `done`      |                    | After `stop`: the transcript and final summary are saved    |
+
+The summary is updated every 15 s or so once enough new text came in. The session's state is
+kept on the server under (device, `recordingId`) for 30 days, so a device that loses the
+connection reconnects with the same `recordingId` and goes on where it stopped.
+
+When every bit of the recording reached the server this way and the device got `done`, it
+creates the upload with `"liveComplete": true`. The note then takes the live transcript and
+summary as its own, and the audio is attached as usual; nothing is transcribed or summarized
+again. Without the flag (audio was lost while offline, or the session never finished) the
+upload is transcribed normally.
+
 ## Reference client logic
 
 ```text

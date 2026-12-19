@@ -196,13 +196,58 @@ String fit_text(const String &text, Font font, int width)
     return t + "...";
 }
 
+void draw_button(const Rect &r, const String &label, bool filled, Font font)
+{
+    GFXcanvas1 &g = gfx();
+    int radius = min(14, r.h / 2);
+    if (filled) g.fillRoundRect(r.x, r.y, r.w, r.h, radius, INK);
+    else {
+        g.drawRoundRect(r.x, r.y, r.w, r.h, radius, INK);
+        g.drawRoundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, radius - 1, INK);
+    }
+    String t = fit_text(label, font, r.w - 16);
+    draw_text(r.x + (r.w - text_width(t.c_str(), font)) / 2, r.y + (r.h + font_ascent(font)) / 2 - 1, t.c_str(), font,
+              filled ? PAPER : INK);
+}
+
+#ifdef HAS_TOUCH
+#define BACK_W  56
+bool back_zone(int x, int y)
+{
+    return !ui_is_root() && x < BACK_W + MARGIN && y > STATUS_H && y < CONTENT_TOP;
+}
+
+// A chevron in a circle, left of the title
+static void draw_back_arrow(int cy)
+{
+    GFXcanvas1 &g = gfx();
+    int cx = MARGIN + 18;
+    g.drawCircle(cx, cy, 18, INK);
+    g.drawCircle(cx, cy, 17, INK);
+    for (int t = -1; t <= 1; t++) {
+        g.drawLine(cx + 4 + t, cy - 9, cx - 5 + t, cy, INK);
+        g.drawLine(cx - 5 + t, cy, cx + 4 + t, cy + 9, INK);
+    }
+}
+#else
+bool back_zone(int, int) { return false; }
+#endif
+
 void draw_title(const String &title, const String &subtitle)
 {
-    String t = fit_text(title, FONT_TITLE, SCREEN_W - 2 * MARGIN);
 #if SCREEN_H >= 400
-    draw_text(MARGIN, TITLE_Y - (subtitle.isEmpty() ? 0 : 12), t.c_str(), FONT_TITLE);
-    if (!subtitle.isEmpty()) draw_text(MARGIN, TITLE_Y + 16, subtitle.c_str(), FONT_SMALL);
+    int x = MARGIN;
+#ifdef HAS_TOUCH
+    if (!ui_is_root()) {
+        draw_back_arrow(TITLE_Y - 9 - (subtitle.isEmpty() ? 0 : 12));
+        x += BACK_W;
+    }
+#endif
+    String t = fit_text(title, FONT_TITLE, SCREEN_W - MARGIN - x);
+    draw_text(x, TITLE_Y - (subtitle.isEmpty() ? 0 : 12), t.c_str(), FONT_TITLE);
+    if (!subtitle.isEmpty()) draw_text(x, TITLE_Y + 16, fit_text(subtitle, FONT_SMALL, SCREEN_W - MARGIN - x).c_str(), FONT_SMALL);
 #else
+    String t = fit_text(title, FONT_TITLE, SCREEN_W - 2 * MARGIN);
     draw_text(MARGIN, TITLE_Y - (subtitle.isEmpty() ? 0 : 4), t.c_str(), FONT_TITLE);
     if (!subtitle.isEmpty())
         draw_text(MARGIN, TITLE_Y + 10, fit_text(subtitle, FONT_SMALL, SCREEN_W - 2 * MARGIN).c_str(), FONT_SMALL);
@@ -259,7 +304,7 @@ void ListView::draw()
     int pages = (items.size() + rows - 1) / rows;
     if (pages > 1) {
         String p = String(first / rows + 1) + "/" + String(pages);
-        draw_text(SCREEN_W - MARGIN - text_width(p.c_str(), FONT_SMALL), bottom + 22, p.c_str(), FONT_SMALL);
+        draw_text(SCREEN_W - MARGIN - text_width(p.c_str(), FONT_SMALL), top + rows * row_h + 20, p.c_str(), FONT_SMALL);
     }
 #else
     // Unframed rows; the selected one is inverted. A thin scrollbar on the
@@ -298,6 +343,54 @@ void ListView::draw()
         g.fillRect(x - 1, thumb_y, 3, thumb_h, INK);
     }
 #endif
+}
+
+static int list_row_h(const std::vector<ListView::Item> &items)
+{
+    bool two_lines = false;
+    for (const ListView::Item &it : items) two_lines |= !it.subtitle.isEmpty();
+#if SCREEN_H >= 400
+    return two_lines ? 84 : 66;
+#else
+    return two_lines ? 34 : 26;
+#endif
+}
+
+int ListView::rows_per_page() const
+{
+    return max(1, (bottom - top) / list_row_h(items));
+}
+
+int ListView::hit(int x, int y) const
+{
+    if (items.empty() || y < top || x < MARGIN - 8 || x > SCREEN_W - MARGIN + 8) return -1;
+    int row_h = list_row_h(items);
+    int rows = rows_per_page();
+    int first = (selected / rows) * rows;
+    int i = first + (y - top) / row_h;
+    if ((y - top) / row_h >= rows || i >= (int)items.size()) return -1;
+    return i;
+}
+
+int ListView::on_touch(const TouchEvent &ev, bool &handled)
+{
+    handled = false;
+    if (items.empty()) return -1;
+    int n = items.size(), rows = rows_per_page();
+    if (ev.gesture == TOUCH_SWIPE_UP || ev.gesture == TOUCH_SWIPE_DOWN) {
+        int first = (selected / rows) * rows;
+        first += ev.gesture == TOUCH_SWIPE_UP ? rows : -rows;
+        if (first < 0 || first >= n) return -1;
+        selected = first;
+        handled = true;
+        return -1;
+    }
+    if (ev.gesture != TOUCH_TAP && ev.gesture != TOUCH_LONG) return -1;
+    int i = hit(ev.x, ev.y);
+    if (i < 0) return -1;
+    selected = i;
+    handled = true;
+    return i;
 }
 
 bool ListView::on_button(const ButtonEvent &ev)

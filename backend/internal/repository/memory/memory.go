@@ -1532,3 +1532,42 @@ func (m *NoteVersions) DeleteByNote(_ context.Context, noteID string) error {
 	m.versions = slices.DeleteFunc(m.versions, func(v noteversion.Version) bool { return v.NoteID == noteID })
 	return nil
 }
+
+// Live is an in-memory ports.LiveRepository.
+type Live struct {
+	mu    sync.Mutex
+	lives map[string]recording.Live
+}
+
+// NewLive builds an empty repository.
+func NewLive() *Live { return &Live{lives: map[string]recording.Live{}} }
+
+func (m *Live) Get(_ context.Context, deviceID, clientID string) (*recording.Live, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, l := range m.lives {
+		if l.DeviceID == deviceID && l.ClientID == clientID {
+			return &l, nil
+		}
+	}
+	return nil, domain.ErrNotFound
+}
+
+func (m *Live) Save(_ context.Context, l *recording.Live) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, x := range m.lives {
+		if id != l.ID && x.DeviceID == l.DeviceID && x.ClientID == l.ClientID {
+			return domain.ErrDuplicate
+		}
+	}
+	m.lives[l.ID] = *l
+	return nil
+}
+
+func (m *Live) Delete(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.lives, id)
+	return nil
+}

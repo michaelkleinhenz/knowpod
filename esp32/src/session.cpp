@@ -5,6 +5,7 @@
 #include "hw/clock.h"
 #include "hw/power.h"
 #include "net/ble.h"
+#include "net/live.h"
 #include "net/web.h"
 #include "net/wifi.h"
 #include "proc/worker.h"
@@ -49,11 +50,12 @@ bool session_start(String &error)
         return false;
     }
 
-    // Wi-Fi and Bluetooth draw a lot of power and add noise; not needed while recording
+    // Wi-Fi and Bluetooth draw a lot of power and add noise; not needed while recording,
+    // except for Wi-Fi when the recording is transcribed live
     worker_set_paused(true);
     ble_pause(true);
     web_stop();
-    wifi_off(true);
+    if (!live_wanted()) wifi_off(true);
 
     meta.clear();
     meta["id"] = id;
@@ -82,6 +84,7 @@ bool session_start(String &error)
 
     started = clock_valid() ? clock_format("%H:%M") : String();
     active = true;
+    live_start(id);
     last_battery_check = last_meta_checkpoint = millis();
     Serial.printf("Session %s started\n", id.c_str());
     return true;
@@ -146,6 +149,7 @@ void session_stop(SessionInfo &info)
 {
     if (!active) return;
     recorder_stop();
+    live_stop();  // sends the rest in the background, then saves the live result to meta.json
     if (config_sound_cues()) play_cue(CUE_STOP);
     info = session_info();
     save_meta("recorded");

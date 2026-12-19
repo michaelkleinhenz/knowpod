@@ -13,10 +13,11 @@ static GFXcanvas1 *canvas;
 static U8G2_FOR_ADAFRUIT_GFX u8g2;
 static bool has_base = false;
 static int partials = 0;
+static bool flipped = false;
 
 static const uint8_t *font_data(Font font)
 {
-#if defined(BOARD_EPAPER_397)
+#if defined(SCREEN_LARGE)
     switch (font) {
     case FONT_SMALL:  return u8g2_font_luBS14_te;
     case FONT_BODY:   return u8g2_font_luRS18_te;
@@ -44,10 +45,25 @@ void display_begin()
     canvas = new GFXcanvas1(EPD_WIDTH, EPD_HEIGHT);
 #if defined(BOARD_EPAPER_397)
     canvas->setRotation(3);  // portrait, as in the factory firmware
+#elif defined(BOARD_STICKY_397)
+    canvas->setRotation(flipped ? 3 : 1);  // portrait
 #endif
     u8g2.begin(*canvas);
     u8g2.setFontMode(1);
     display_clear();
+}
+
+void display_set_flipped(bool f)
+{
+    flipped = f;
+#if defined(BOARD_STICKY_397)
+    if (canvas) canvas->setRotation(flipped ? 3 : 1);
+#endif
+}
+
+bool display_flipped()
+{
+    return flipped;
 }
 
 GFXcanvas1 &gfx()

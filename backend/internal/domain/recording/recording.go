@@ -219,6 +219,10 @@ type Recording struct {
 	// NextSummary overrides SummaryOptions for the next summary only, e.g. to make the summary
 	// again with the model and theme of the one it replaces. Cleared once it is used.
 	NextSummary *SummaryOptions `bson:"nextSummary,omitempty" json:"-"`
+	// Live is the transcript and summary made while the device was recording (see Live). The
+	// transcription and summary stages take them instead of asking the AI again; then it is
+	// cleared.
+	Live *LiveResult `bson:"live,omitempty" json:"-"`
 
 	// Background processing bookkeeping. NotBefore is both the retry backoff and the lease of
 	// the worker currently processing the recording.
@@ -366,6 +370,34 @@ type Summary struct {
 	// (e.g. "Speaker 1" is Anna), offered for renaming the speakers.
 	Speakers  []SpeakerName `bson:"speakers,omitempty" json:"speakers,omitempty"`
 	CreatedAt time.Time     `bson:"createdAt" json:"createdAt"`
+}
+
+// LiveResult is what a live session left for its recording: the transcript and the summary
+// in the form the summary stage stores.
+type LiveResult struct {
+	Transcript string   `bson:"transcript"`
+	Model      string   `bson:"model"`
+	Summary    *Summary `bson:"summary,omitempty"`
+}
+
+// Live is a transcript made while a device records: the device streams the audio, the
+// server transcribes it as it comes and keeps a summary of what was said so far. It is kept
+// by the device's recording ID until the recording is uploaded, and then moves into the
+// recording (Recording.Live).
+type Live struct {
+	ID       string `bson:"_id"`
+	OwnerID  string `bson:"ownerId"`
+	DeviceID string `bson:"deviceId"`
+	ClientID string `bson:"clientId"`
+	// Transcript holds the finished phrases, a line "[m:ss] text" each.
+	Transcript string `bson:"transcript"`
+	// AudioMs is how much audio was received, over all connections of the device.
+	AudioMs int64 `bson:"audioMs"`
+	// Summary is the summary of the transcript up to SummarizedChars.
+	Summary         *Summary  `bson:"summary,omitempty"`
+	SummarizedChars int       `bson:"summarizedChars"`
+	CreatedAt       time.Time `bson:"createdAt"`
+	UpdatedAt       time.Time `bson:"updatedAt"`
 }
 
 // SpeakerName names the speaker with a label in the transcript.

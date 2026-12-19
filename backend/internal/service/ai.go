@@ -427,6 +427,12 @@ func (s *AIService) Transcribe(ctx context.Context, rec *recording.Recording) er
 	if err != nil {
 		return err
 	}
+	if rec.Live != nil && !rec.IsDocument() {
+		// Transcribed while it was recorded.
+		rec.Transcript = &recording.Transcript{Text: rec.Live.Transcript, Model: rec.Live.Model, CreatedAt: s.clock().UTC()}
+		s.log.Info("recording took its live transcript", "id", rec.ID, "chars", len(rec.Transcript.Text))
+		return nil
+	}
 	language := s.ownerLanguage(ctx, rec.OwnerID).Name
 	if rec.IsDocument() {
 		if !st.CanReadDocuments() {
@@ -526,6 +532,18 @@ func (s *AIService) Summarize(ctx context.Context, rec *recording.Recording) err
 	}
 	if rec.Transcript == nil {
 		return errors.New("recording has no transcript")
+	}
+	if live := rec.Live; live != nil {
+		rec.Live = nil
+		if live.Summary != nil && rec.NextSummary == nil && rec.Transcript.Text == live.Transcript {
+			// Summarized while it was recorded.
+			sum := *live.Summary
+			sum.Speakers = nil
+			sum.CreatedAt = s.clock().UTC()
+			rec.Summary = &sum
+			s.log.Info("recording took its live summary", "id", rec.ID, "title", sum.Title)
+			return nil
+		}
 	}
 	opts := rec.SummaryOptions
 	if next := rec.NextSummary; next != nil {

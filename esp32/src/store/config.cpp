@@ -1,5 +1,6 @@
 #include "config.h"
 #include <esp_random.h>
+#include <algorithm>
 
 #define CONFIG_PATH      "/config.json"
 #define LEGACY_WIFI_PATH "/wifi.txt"
@@ -16,7 +17,9 @@ static const char DEFAULT_CONFIG[] = R"json({
   },
   "bluetooth": true,
   "web_enabled": true,
-  "web_password": ""
+  "web_password": "",
+  "live": true,
+  "flip_screen": false
 })json";
 
 static fs::FS *config_fs = nullptr;
@@ -128,6 +131,8 @@ int config_power_off_hours()         { Lock l; return doc["power_off_hours"] | 1
 bool config_web_enabled()            { Lock l; return doc["web_enabled"] | true; }
 bool config_bluetooth_enabled()      { Lock l; return doc["bluetooth"] | true; }
 String config_backend_token()        { Lock l; return doc["backend"]["token"] | ""; }
+bool config_live_enabled()           { Lock l; return doc["live"] | true; }
+bool config_flip_screen()            { Lock l; return doc["flip_screen"] | false; }
 bool config_backend_enabled()        { return !config_backend_url().isEmpty() && !config_backend_token().isEmpty(); }
 
 String config_backend_url()
@@ -169,3 +174,39 @@ void config_set_wifi(const std::vector<WifiNetwork> &networks)
 
 void config_set_web_enabled(bool on)                 { Lock l; doc["web_enabled"] = on; save_locked(); }
 void config_set_bluetooth_enabled(bool on)           { Lock l; doc["bluetooth"] = on; save_locked(); }
+
+void config_set_live_enabled(bool on)                { Lock l; doc["live"] = on; save_locked(); }
+void config_set_flip_screen(bool on)                 { Lock l; doc["flip_screen"] = on; save_locked(); }
+
+void config_add_wifi(const WifiNetwork &network)
+{
+    Lock lock;
+    std::vector<WifiNetwork> nets = config_wifi();
+    nets.erase(std::remove_if(nets.begin(), nets.end(),
+                              [&](const WifiNetwork &n) { return n.ssid == network.ssid; }),
+               nets.end());
+    nets.insert(nets.begin(), network);
+    config_set_wifi(nets);
+}
+
+void config_remove_wifi(const String &ssid)
+{
+    Lock lock;
+    std::vector<WifiNetwork> nets = config_wifi();
+    nets.erase(std::remove_if(nets.begin(), nets.end(), [&](const WifiNetwork &n) { return n.ssid == ssid; }),
+               nets.end());
+    config_set_wifi(nets);
+}
+
+String config_backend_account()      { Lock l; return doc["backend"]["account"] | ""; }
+
+void config_set_backend(const String &url, const String &token, const String &account)
+{
+    Lock lock;
+    JsonObject b = doc["backend"].is<JsonObject>() ? doc["backend"].as<JsonObject>() : doc["backend"].to<JsonObject>();
+    b["url"] = url;
+    b["token"] = token;
+    if (account.isEmpty()) b.remove("account");
+    else b["account"] = account;
+    save_locked();
+}

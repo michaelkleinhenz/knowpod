@@ -45,11 +45,15 @@ struct WavHeader {
 
 extern I2SClass i2s;
 
-bool audio_begin();          // ES8311 codec (Wire must be started)
+bool audio_begin();          // ES8311 codec (Wire must be started), or the PDM microphone
 bool audio_i2s_begin();      // (re)starts I2S for recording and playback, waking the codec
 void audio_sleep();          // stops I2S and powers the codec down until the next audio_i2s_begin()
 void speaker_on();
 void speaker_off();
+
+// Gets every block of recorded samples (16 kHz mono) as they are captured, e.g. to stream
+// them; called from the capture task, so it must not block. nullptr: none.
+void audio_set_tap(void (*tap)(const int16_t *pcm, size_t samples));
 
 // Non-blocking recorder (WAV, or MP3 with REC_MP3). A capture task buffers
 // ~32 s of MP3 in PSRAM (~8 s without; WAV: ~16 s in PSRAM, ~3 s without);

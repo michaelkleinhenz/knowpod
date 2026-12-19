@@ -19,6 +19,8 @@ class RecordingsScreen : public Screen {
 public:
 #ifdef HAS_ROCKER
     RecordingsScreen() { list.empty_text = "No recordings yet. Hold BOOT to record."; }
+#elif defined(HAS_3KEYS)
+    RecordingsScreen() { list.empty_text = "No recordings yet. Hold the AI button to record."; }
 #else
     RecordingsScreen() { list.empty_text = "No recordings yet. Choose Record on the home screen."; }
 #endif
@@ -37,6 +39,15 @@ public:
         } else if (ev.id == BTN_OK && ev.action == BTN_CLICK && !ids.empty()) {
             ui_push(make_detail(ids[list.selected]));
         }
+    }
+
+    bool on_touch(const TouchEvent &ev) override
+    {
+        bool handled;
+        int i = list.on_touch(ev, handled);
+        if (i >= 0 && i < (int)ids.size()) ui_push(make_detail(ids[i]));
+        else if (handled) ui_dirty();
+        return handled;
     }
 
     void tick() override
@@ -100,6 +111,15 @@ public:
         else if (ev.id == BTN_OK && ev.action == BTN_CLICK) open_actions();
     }
 
+    bool on_touch(const TouchEvent &ev) override
+    {
+        if (ev.gesture == TOUCH_TAP || ev.gesture == TOUCH_LONG) {
+            open_actions();
+            return true;
+        }
+        return false;
+    }
+
     void tick() override
     {
         // Follow the upload of this recording
@@ -123,6 +143,8 @@ public:
 
 #ifdef HAS_ROCKER
     const char *hint() override { return "Rocker: scroll · Press: menu · BOOT: back"; }
+#elif defined(HAS_TOUCH)
+    const char *hint() override { return "Swipe up/down: scroll · Tap: actions"; }
 #else
     const char *hint() override { return "BOOT: scroll · PWR: menu"; }
 #endif
@@ -169,6 +191,22 @@ private:
             view.add(String(meta["dropped_s"] | 0.0f, 1) + " s (SD card too slow)");
         }
         if (meta["recovered"] | false) view.add("Recovered after a power loss.", FONT_SMALL);
+
+        String live = meta["live"] | "";
+        if (live == "complete") {
+            view.add("Live transcript", FONT_SMALL);
+            view.add("Complete: the note uses it, no new transcription.");
+        } else if (live == "partial") {
+            view.add("Live transcript", FONT_SMALL);
+            view.add("Incomplete: the upload is transcribed as usual.");
+        }
+        File sf = recordings_fs().open(recording_path(id, "summary.md"), FILE_READ);
+        if (sf) {
+            String md = sf.readString();
+            sf.close();
+            view.add("Live summary", FONT_SMALL);
+            view.add_markdown(md);
+        }
 
         view.add("Upload", FONT_SMALL);
         Transfer transfer = current_transfer();

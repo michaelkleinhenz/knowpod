@@ -1,4 +1,4 @@
-#ifdef BOARD_EPAPER_397
+#if defined(BOARD_EPAPER_397)
 
 #include "epd.h"
 #include <SPI.h>

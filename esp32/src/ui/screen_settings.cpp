@@ -4,6 +4,7 @@
 #include "hw/clock.h"
 #include "hw/power.h"
 #include "net/ble.h"
+#include "net/live.h"
 #include "net/web.h"
 #include "net/wifi.h"
 #include "proc/worker.h"
@@ -29,7 +30,7 @@ static String device_info()
     float total = SDCARD.totalBytes() / 1e9f;
     float free_gb = (SDCARD.totalBytes() - SDCARD.usedBytes()) / 1e9f;
     s += "\nSD card: " + String(free_gb, 1) + " GB free of " + String(total, 1) + " GB";
-    s += "\nBackend: " + (config_backend_enabled() ? config_backend_url() : String("off (no token in config.json)"));
+    s += "\nBackend: " + (config_backend_enabled() ? config_backend_url() : String("off (not signed in)"));
     s += "\nBluetooth: " + ble_status() + ", " + String(max(ble_paired_count(), 0)) + " paired apps";
     int uploads = worker_pending_uploads();
     if (uploads) s += "\nWaiting for upload: " + String(uploads);
@@ -92,6 +93,13 @@ public:
         if (ev.id == BTN_OK && ev.action == BTN_CLICK) ui_pop();
     }
 
+    bool on_touch(const TouchEvent &ev) override
+    {
+        if (ev.gesture != TOUCH_TAP) return false;
+        ui_pop();
+        return true;
+    }
+
     void tick() override
     {
         if (state() != seen) ui_dirty();
@@ -99,6 +107,8 @@ public:
 
 #ifdef HAS_ROCKER
     const char *hint() override { return "Press: close"; }
+#elif defined(HAS_TOUCH)
+    const char *hint() override { return "Tap to close"; }
 #else
     const char *hint() override { return "PWR: close"; }
 #endif
@@ -133,38 +143,86 @@ public:
         else if (ev.id == BTN_OK && ev.action == BTN_CLICK) run(list.selected);
     }
 
+    bool on_touch(const TouchEvent &ev) override
+    {
+        bool handled;
+        int i = list.on_touch(ev, handled);
+        if (i >= 0) run(i);
+        else if (handled) ui_dirty();
+        return handled;
+    }
+
 #ifdef HAS_ROCKER
     const char *hint() override { return "Press: change · Hold press: back"; }
+#elif defined(HAS_TOUCH)
+    const char *hint() override { return "Tap to change · Swipe right: back"; }
 #else
     const char *hint() override { return "PWR: change · Hold BOOT: back"; }
 #endif
 
 private:
+    enum Item { DEVICE_INFO, WIFI, ACCOUNT, LIVE, BLUETOOTH, SOUNDS, SLEEP, WEB, FLIP };
     ListView list;
+    std::vector<Item> ids;
 
     void build()
     {
         int sel = list.selected;
-        list.items = {
-            {"Device info", ""},
-            {"Wi-Fi & time sync", wifi_connected() ? "Connected to " + wifi_ssid() : String("Off")},
-            {"Bluetooth transfer", ble_status()},
-            {"Recording sounds", config_sound_cues() ? "On" : "Off"},
-            {"Sleep after", sleep_name(config_sleep_minutes())},
-            {"Web access", web_active() ? web_url()
-                           : config_web_enabled() ? String("On (waiting for Wi-Fi)") : String("Off")},
+        list.items.clear();
+        ids.clear();
+        auto add = [&](Item id, const String &title, const String &sub) {
+            ids.push_back(id);
+            list.items.push_back({title, sub});
         };
-        list.selected = sel;
+        PowerStatus p = power_status();
+        String brief = p.battery_percent >= 0 ? "Battery " + String(p.battery_percent) + " %" : String("USB power");
+        add(DEVICE_INFO, "Device info", brief);
+#ifdef HAS_TOUCH
+        add(WIFI, "Wi-Fi", wifi_connected() ? "Connected to " + wifi_ssid()
+                           : config_wifi().empty() ? String("Not set up: tap to pick a network")
+                                                   : String(config_wifi().size()) + " saved, off until needed");
+        add(ACCOUNT, "KnowPod account", config_backend_enabled() ? "Signed in · " + backend_host()
+                                                                 : String("Not signed in"));
+#else
+        add(WIFI, "Wi-Fi & time sync", wifi_connected() ? "Connected to " + wifi_ssid() : String("Off"));
+#endif
+#ifdef HAS_LIVE
+        add(LIVE, "Live transcription", config_live_enabled() ? "On: text and summary while recording"
+                                                              : String("Off"));
+#endif
+        add(BLUETOOTH, "Bluetooth transfer", ble_status());
+        add(SOUNDS, "Recording sounds", config_sound_cues() ? "On" : "Off");
+        add(SLEEP, "Sleep after", sleep_name(config_sleep_minutes()));
+        add(WEB, "Web access", web_active() ? web_url()
+                               : config_web_enabled() ? String("On (waiting for Wi-Fi)") : String("Off"));
+#ifdef HAS_TOUCH
+        add(FLIP, "Screen orientation", config_flip_screen() ? "Upside down" : "Normal");
+#endif
+        list.selected = constrain(sel, 0, (int)ids.size() - 1);
     }
 
-    void run(int item)
+    static String backend_host()
     {
-        switch (item) {
-        case 0:
+        String url = config_backend_url();
+        int start = url.indexOf("://");
+        url = url.substring(start < 0 ? 0 : start + 3);
+        int slash = url.indexOf('/');
+        return slash < 0 ? url : url.substring(0, slash);
+    }
+
+    void run(int index)
+    {
+        if (ids.empty()) build();
+        if (index < 0 || index >= (int)ids.size()) return;
+        switch (ids[index]) {
+        case DEVICE_INFO:
             ui_push(make_message("Device info", device_info()));
             break;
 
-        case 1: {
+        case WIFI: {
+#ifdef HAS_TOUCH
+            ui_push(make_wifi());
+#else
             show_progress("Wi-Fi", "Connecting ...");
             String result;
             if (!wifi_connect()) {
@@ -188,10 +246,22 @@ private:
                 result += "\n\nEdit them on the web page under Wi-Fi.";
             }
             ui_push(make_message("Wi-Fi", result));
+#endif
             break;
         }
 
-        case 2: {
+        case ACCOUNT:
+#ifdef HAS_TOUCH
+            ui_push(make_account());
+#endif
+            break;
+
+        case LIVE:
+            config_set_live_enabled(!config_live_enabled());
+            ui_dirty();
+            break;
+
+        case BLUETOOTH: {
             std::vector<String> options = {"Pair with app", config_bluetooth_enabled() ? "Turn off" : "Turn on"};
             if (ble_paired_count() > 0) options.push_back("Forget paired apps");
             ui_push(make_menu("Bluetooth transfer", options, 0, [](int c) {
@@ -210,13 +280,13 @@ private:
             break;
         }
 
-        case 3:
+        case SOUNDS:
             config_set_sound_cues(!config_sound_cues());
             if (config_sound_cues()) play_cue(CUE_START);  // let the user hear it
             ui_dirty();
             break;
 
-        case 4: {
+        case SLEEP: {
             std::vector<String> names;
             int sel = 0;
             for (int m : SLEEP_CHOICES) {
@@ -229,7 +299,7 @@ private:
             break;
         }
 
-        case 5:
+        case WEB:
             if (config_web_enabled()) {
                 ui_push(make_menu("Web access", {"Show connection details", "Turn off"}, 0, [](int c) {
                     if (c == 0) {
@@ -251,6 +321,15 @@ private:
                     ui_push(make_message("Web access", error + "\n\nIt starts automatically when Wi-Fi is available."));
             }
             break;
+
+        case FLIP: {
+            bool flip = !config_flip_screen();
+            config_set_flip_screen(flip);
+            display_set_flipped(flip);
+            touch_set_flipped(flip);
+            ui_dirty(true);
+            break;
+        }
         }
     }
 };

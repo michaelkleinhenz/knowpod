@@ -33,14 +33,21 @@ const (
 	CollOAuthGrants  = "oauthGrants"
 	// CollNoteVersions holds the earlier versions of notes' titles and texts.
 	CollNoteVersions = "noteVersions"
+	// CollLive holds the transcripts of live sessions until their recordings are uploaded.
+	CollLive = "liveTranscripts"
 )
 
 // collections lists every collection the service owns. Setup creates any that are missing.
-var collections = []string{CollDevices, CollRecordings, CollUsers, CollSessions, CollSettings, CollThemes, CollLabels, CollFolders, CollTablets, CollCounters, CollPushSubscriptions, CollFilters, CollTimeEntries, CollOAuthClients, CollOAuthGrants, CollNoteVersions}
+var collections = []string{CollDevices, CollRecordings, CollUsers, CollSessions, CollSettings, CollThemes, CollLabels, CollFolders, CollTablets, CollCounters, CollPushSubscriptions, CollFilters, CollTimeEntries, CollOAuthClients, CollOAuthGrants, CollNoteVersions, CollLive}
 
 // indexes lists the indexes per collection. Setup creates them; CreateMany on an existing
 // identical index is a no-op.
 var indexes = map[string][]mongo.IndexModel{
+	CollLive: {
+		{Keys: bson.D{{Key: "deviceId", Value: 1}, {Key: "clientId", Value: 1}}, Options: options.Index().SetUnique(true)},
+		// Sessions whose recording never arrived are dropped after 30 days.
+		{Keys: bson.D{{Key: "updatedAt", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(30 * 24 * 3600)},
+	},
 	CollDevices: {
 		{Keys: bson.D{{Key: "tokenHash", Value: 1}}, Options: options.Index().SetUnique(true)},
 		{Keys: bson.D{{Key: "ownerId", Value: 1}}},

@@ -4,6 +4,7 @@
 #include <functional>
 #include <vector>
 #include "hw/buttons.h"
+#include "hw/touch.h"
 #include "ui/display.h"
 
 // Screen stack with a shared status bar and hint line. The top screen gets
@@ -33,6 +34,9 @@ public:
     virtual void draw() = 0;
     virtual void on_button(const ButtonEvent &ev) = 0;
     virtual void on_back();
+    // A touch gesture; return false to get the default: swipes scroll like the up/down
+    // buttons, a swipe right or a tap on the back arrow goes back.
+    virtual bool on_touch(const TouchEvent &) { return false; }
     virtual void tick() {}
     virtual bool auto_clean() { return true; }
     // False for screens that stay on the e-paper while the device sleeps:
@@ -40,6 +44,8 @@ public:
     virtual bool status_bar() { return true; }
 #ifdef HAS_ROCKER
     virtual const char *hint() { return "Press: open · Hold press: back"; }
+#elif defined(HAS_TOUCH)
+    virtual const char *hint() { return "Tap to open · Swipe right: back"; }
 #else
     virtual const char *hint() { return "PWR: open · Hold BOOT: back"; }
 #endif
@@ -57,6 +63,17 @@ void ui_render(bool force = false);
 void ui_collect_garbage();
 
 // ---- Widgets ----
+
+struct Rect {
+    int x, y, w, h;
+    bool contains(int px, int py) const { return px >= x && px < x + w && py >= y && py < y + h; }
+};
+
+// A touch button: rounded, filled (primary) or outlined, with a centered label.
+void draw_button(const Rect &r, const String &label, bool filled = false, Font font = FONT_BOLD);
+
+// The back arrow left of the title on screens that can go back (touch boards).
+bool back_zone(int x, int y);
 
 void draw_title(const String &title, const String &subtitle = String());
 String fit_text(const String &text, Font font, int width);   // shortened with "..." to fit
@@ -76,6 +93,12 @@ public:
 
     void draw();
     bool on_button(const ButtonEvent &ev);
+    // The item at a screen position, or -1.
+    int hit(int x, int y) const;
+    // Touch: a tap selects the item and returns it; a swipe pages. -1 when no item was
+    // tapped (`handled` tells whether the gesture was used).
+    int on_touch(const TouchEvent &ev, bool &handled);
+    int rows_per_page() const;
 };
 
 class TextView {

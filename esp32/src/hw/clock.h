@@ -2,7 +2,7 @@
 
 #include <Arduino.h>
 
-// Wall clock: the PCF85063 RTC keeps UTC across power cycles, the system
+// Wall clock: the PCF85063 (PCF8563 on the reTerminal Sticky) RTC keeps UTC across power cycles, the system
 // clock is set from it at boot, and NTP corrects both when Wi-Fi is up.
 
 bool clock_begin(const char *posix_tz);

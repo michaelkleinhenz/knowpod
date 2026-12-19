@@ -384,6 +384,40 @@ paths:
             supported WAV or MP3 (the recording is marked `failed`).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
+  /live:
+    get:
+      tags: ["Device uploads"]
+      summary: Live transcript while recording (WebSocket)
+      description: |
+        Upgrades to a WebSocket. The device streams the audio it records as binary messages
+        of 16 kHz mono 16-bit little-endian PCM and sends the text message `{"type":"stop"}`
+        when the recording ends. The server answers with JSON text messages:
+        `{"type":"ready","summary":true}` once the session runs (`summary` tells whether a
+        running summary follows), `{"type":"partial","text":…}` for the phrase being spoken,
+        `{"type":"committed","text":…}` for a finished phrase,
+        `{"type":"summary","title":…,"markdown":…}` for the running summary of everything
+        said so far, `{"type":"error","text":…}` before it gives up, and `{"type":"done"}`
+        after `stop`, once the transcript and the final summary are saved.
+
+        A device whose connection dropped connects again with the same `recordingId` and
+        continues. The upload of the recording (`POST /uploads` with `liveComplete`) takes
+        the live transcript and summary.
+
+        Needs an ElevenLabs API key in the AI settings; otherwise the answer is 503.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - name: recordingId
+          in: query
+          required: true
+          schema: { type: string, pattern: "^[A-Za-z0-9._-]{1,128}$" }
+          description: The recording's ID, as later in `POST /uploads`
+      responses:
+        "101": { description: Switching to the WebSocket protocol }
+        "401": { $ref: "#/components/responses/Error" }
+        "503":
+          description: Live transcripts are not available on this server
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
   /me/pocket:
     get:
       tags: ["Your account"]
@@ -3368,6 +3402,12 @@ components:
           maxItems: 1000
           description: Moments marked while recording. A repeated create with highlights replaces them.
           items: { $ref: "#/components/schemas/HighlightInput" }
+        liveComplete:
+          type: boolean
+          description: |
+            The whole recording was streamed to a live session (`GET /live`). The recording
+            then takes the live transcript and summary instead of being transcribed and
+            summarized again.
 
     HighlightInput:
       type: object
