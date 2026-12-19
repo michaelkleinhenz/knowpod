@@ -72,6 +72,8 @@ static void reg(uint8_t cmd, uint8_t value)
     data(value);
 }
 
+static bool timed_out = false;  // the controller stopped answering: set it up anew
+
 static void wait_ready(uint32_t timeout_ms)
 {
     // BUSY is high while the SSD1677 works, low while the SSD2677 works
@@ -81,6 +83,7 @@ static void wait_ready(uint32_t timeout_ms)
     while (digitalRead(PIN_EPD_BUSY) == busy) {
         if (millis() - start > timeout_ms) {
             Serial.println("EPD: busy timeout");
+            timed_out = true;
             return;
         }
         delay(5);
@@ -184,13 +187,20 @@ static void ssd1677_write(uint8_t ram, const uint8_t *fb)
 
 // Seeed's lifecycle: the controller is set up once per refresh mode (a reset when the mode
 // changes) and stays awake in between; after each refresh it goes to standby (analog supply
-// and clock off), from which the next partial refresh starts them again itself (0xFF).
+// and clock off) and is resumed (0xC0) before the next one. A busy timeout sets it up anew.
 static void ssd1677_show(const uint8_t *fb, EpdRefresh mode)
 {
-    if (!awake || active_mode != mode) {
+    if (!awake || active_mode != mode || timed_out) {
+        timed_out = false;
         ssd1677_init(mode);
         active_mode = mode;
         after_standby = false;
+    } else if (after_standby) {
+        // Resume from standby first (clock and analog supply on), as Seeed's driver does;
+        // updating straight from standby leaves the controller busy forever
+        reg(0x22, 0xC0);
+        command(0x20);
+        wait_ready(2000);
     }
     if (mode == EPD_REFRESH_PARTIAL) {
         ssd1677_write(0x26, on_screen);
@@ -267,7 +277,8 @@ static void ssd2677_pack(uint8_t old_bits, uint8_t new_bits, uint8_t *out)
 
 static void ssd2677_show(const uint8_t *fb, EpdRefresh mode)
 {
-    if (!awake || active_mode != mode) {
+    if (!awake || active_mode != mode || timed_out) {
+        timed_out = false;
         ssd2677_init();  // as Seeed's driver does whenever the refresh mode changes
         active_mode = mode;
     }
