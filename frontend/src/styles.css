@@ -1418,7 +1418,7 @@ a {
 }
 
 .model-note {
-  margin: 1.25rem 0 0;
+  margin: 1rem 0 0;
   font-size: 0.8rem;
   color: var(--color-muted);
 }
@@ -2591,6 +2591,13 @@ button.sync-state:focus-visible {
 
 .doc-editor .editor-content > :first-child {
   margin-top: 0;
+}
+
+/* Below a summary with action items, the card follows the text instead of half a screen
+   further down. */
+.editor-wrap:has(+ .action-items) .doc-editor .editor-content {
+  min-height: 8rem;
+  padding-bottom: 0.5rem;
 }
 
 /* Placeholder on the empty line with the cursor. */
@@ -4017,8 +4024,8 @@ html:has(.notes-layout) {
 
 /* The sub-notes below a note. */
 .sub-notes {
-  margin-top: 2rem;
-  padding-top: 1rem;
+  margin-top: 2.5rem;
+  padding-top: 1.25rem;
   border-top: 1px solid var(--color-border);
 }
 
@@ -4028,7 +4035,7 @@ html:has(.notes-layout) {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.75rem;
 }
 
 .sub-notes-head h2,
@@ -4038,7 +4045,7 @@ html:has(.notes-layout) {
 
 .sub-notes-head h2 {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: 1.15rem;
 }
 
 .move-folder {
@@ -5038,8 +5045,8 @@ p.due-line {
 /* --- Action items below a summary --- */
 
 .action-items {
-  margin-top: 1.5rem;
-  padding: 0.9rem 1rem 0.6rem;
+  margin-top: 2rem;
+  padding: 1rem 1.25rem 0.75rem;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 10px;
@@ -5055,12 +5062,16 @@ p.due-line {
 
 .action-items h2 {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: 1.15rem;
+}
+
+.action-items-head + .field-note {
+  margin-top: 0.25rem;
 }
 
 .action-items ul {
   list-style: none;
-  margin: 0.6rem 0 0.3rem;
+  margin: 0.75rem 0 0.25rem;
   padding: 0;
 }
 
@@ -5291,41 +5302,59 @@ p.due-line {
   display: none;
   font-size: 0.85rem;
   border-left: 1px solid var(--color-border);
-  padding: 0.25rem 0 0.25rem 1.25rem;
+  padding: 0 0 0.5rem 1.5rem;
 }
 
+/* Every section starts below a divider, with the same space above and below it. */
 .note-aside section + section,
 .note-aside .note-tools + section {
   margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--color-border);
 }
 
-/* The icon actions head the sidebar, starting at its left edge. */
+/* The icon actions head the sidebar, starting at its left edge, in evenly spaced columns
+   that wrap into full rows. */
 .note-aside .note-tools {
-  justify-content: flex-start;
-  margin: -0.4rem 0 0 -0.5rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(1.85rem, 1fr));
+  justify-items: center;
+  gap: 0.25rem 0;
+  margin: -0.35rem -0.25rem 0 -0.5rem;
 }
 
 .note-aside .note-tools .icon-button {
-  width: 2rem;
-  height: 2rem;
+  width: 1.85rem;
+  height: 1.85rem;
 }
 
 .note-aside .note-tools .tool-divider {
-  margin: 0 0.2rem;
+  display: none;
 }
 
 .note-aside h2 {
-  margin: 0 0 0.4rem;
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  margin: 0 0 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--color-muted);
+  color: var(--color-text);
+}
+
+.note-aside .field-note {
+  margin-top: 0.4rem;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.note-aside .check-row {
+  margin: 0;
 }
 
 .attachment-list {
   list-style: none;
-  margin: 0 0 0.5rem;
+  margin: -0.3rem 0 0.5rem;
   padding: 0;
 }
 
@@ -5378,7 +5407,7 @@ p.due-line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem 0.75rem;
+  gap: 0.5rem;
 }
 
 .note-aside .note-labels {
@@ -5398,7 +5427,7 @@ p.due-line {
 .note-facts {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 0.35rem 0.75rem;
+  gap: 0.45rem 1rem;
   margin: 0;
 }
 
@@ -6184,7 +6213,8 @@ p.due-line {
 }
 
 .speakers fieldset {
-  margin-top: 0.6rem;
+  min-width: 0;
+  margin-top: 0.75rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.6rem;

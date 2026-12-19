@@ -1144,6 +1144,8 @@ export function Conversation() {
   // While a note loads, its layout (with or without the sidebar) is already that of the list entry,
   // so the page doesn't jump when the note arrives.
   const shownType = rec?.type ?? listed?.type;
+  // Every note but a board has the sidebar, recordings (which have no type) too.
+  const withAside = !!(rec ?? listed) && shownType !== 'board';
   const listedLabels = listed?.labels?.join(',') ?? '';
   const listedDone = listed?.done ?? false;
   const listedFolder = listed?.folderId ?? '';
@@ -1180,7 +1182,7 @@ export function Conversation() {
   }, [inProgress, load]);
 
   return (
-    <section className={`conversation${shownType === 'board' ? ' board-note' : shownType ? ' with-aside' : ''}`}>
+    <section className={`conversation${shownType === 'board' ? ' board-note' : withAside ? ' with-aside' : ''}`}>
       <Link to="/" className="back-link">
         <BackIcon />
         <span>{t('conversation.back')}</span>
@@ -1202,7 +1204,7 @@ export function Conversation() {
         />
       ) : error ? (
         <p className="error">{error}</p>
-      ) : shownType && shownType !== 'board' ? (
+      ) : withAside ? (
         <div className="note-layout">
           <div className="note-main">
             <p className="muted">{t('common.loading')}</p>
