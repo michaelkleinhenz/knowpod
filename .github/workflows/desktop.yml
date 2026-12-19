@@ -227,6 +227,29 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      # The recorders read this to update themselves over Wi-Fi (esp32/src/net/ota.cpp):
+      # .../releases/latest/download/firmware.json names the version and each board's
+      # app image with its size and SHA-256.
+      - name: Write the firmware manifest
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import glob, hashlib, json, os
+          version = os.environ["VERSION"]
+          prefix, suffix = f"knowpod-{version}-", "-ota.bin"
+          boards = {}
+          for path in sorted(glob.glob(f"dist/{prefix}*{suffix}")):
+              name = os.path.basename(path)
+              data = open(path, "rb").read()
+              boards[name[len(prefix):-len(suffix)]] = {
+                  "file": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+          if not boards:
+              raise SystemExit("no firmware images in dist/")
+          json.dump({"version": version, "tag": f"desktop-v{version}", "boards": boards},
+                    open("dist/firmware.json", "w"), indent=2)
+          print(open("dist/firmware.json").read())
+          PY
       - uses: softprops/action-gh-release@v2
         with:
           name: knowpod ${{ needs.version.outputs.version }}

@@ -3,12 +3,13 @@
 #include <Arduino.h>
 #include <functional>
 
-// Firmware updates over the air: an administrator uploads firmware in KnowPod's admin
-// settings (Admin → Firmware), one image per board. The device asks the backend whether
-// its board has a newer version (GET /firmware), downloads it (GET /firmware/download) into
-// the inactive app partition while checking its SHA-256, and boots it. The old firmware
-// stays in the other partition; the bootloader returns to it if the new one isn't a valid
-// image.
+// Firmware updates over the air from the project's GitHub releases: every release carries
+// firmware.json (version, and each board's app image with size and SHA-256) beside the
+// images (.github/workflows/desktop.yml). The device reads
+// github.com/<FW_REPO>/releases/latest/download/firmware.json, and when its version is newer,
+// downloads knowpod-<version>-<label>-ota.bin from that release into the inactive app
+// partition while checking its SHA-256, and boots it. The old firmware stays in the other
+// partition; the bootloader returns to it if the new one isn't a valid image.
 //
 // The device checks by itself about once a day, whenever Wi-Fi is up anyway (after
 // uploads); installing is always the user's choice (Settings → Firmware update).
@@ -17,21 +18,21 @@
 // built from.
 const char *ota_version();
 const char *ota_board();
-// "KNOWPOD-FIRMWARE board=<board> version=<version>;": the marker the backend reads from an
-// uploaded image
+// "knowpod firmware <version> (<board>)", for the boot log
 const char *ota_tag();
 
 struct FirmwareOffer {
-    bool   ok = false;       // the backend answered
-    bool   available = false;  // the backend has firmware for this board
+    bool   ok = false;       // GitHub answered
+    bool   available = false;  // the latest release has firmware for this board
     bool   newer = false;    // ... and it is newer than the running one
     String version;
     size_t size = 0;
     String sha256;
+    String url;              // the image in the release
     String error;            // why the check failed (ok == false)
 };
 
-// Asks the backend (blocking; connects Wi-Fi). Needs the device to be signed in.
+// Asks GitHub (blocking; connects Wi-Fi).
 FirmwareOffer ota_check();
 
 // The newer version the last check found ("" when none, or not checked since boot or

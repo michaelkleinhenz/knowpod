@@ -708,25 +708,20 @@ curl -s -X DELETE -H "$ADMIN" $API/devices/<deviceId>
 ## Recorder firmware updates
 
 The knowpod recorders (reTerminal Sticky, Waveshare ePaper 3.97″ and 1.54″) update their
-firmware over Wi-Fi from this server. Administrators upload it under **Admin → Firmware**:
+firmware over Wi-Fi from the project's GitHub releases. Each release (a `desktop-v*` tag,
+see `.github/workflows/desktop.yml`) carries, beside the merged images for flashing over
+USB, each board's app image (`knowpod-<version>-<board>-ota.bin`) and `firmware.json`,
+which lists the version and each image's size and SHA-256.
 
-- **Upload firmware…** takes the `firmware.bin` of a build (`esp32/.pio/build/<board>/`), or
-  a release's `knowpod-<version>-<board>.bin` (merged image) or `…-ota.bin`. The firmware
-  names its board and version inside, so the form's **Recorder** and **Version** stay on
-  "From the file"; they are only needed for files built before updates existed. The server
-  keeps one image per board; a new upload replaces the old one.
-- **Delete** removes a board's image; its recorders are then offered nothing.
-
-Recorders signed in to the server ask for their board's firmware about once a day while
-their Wi-Fi is on anyway (after uploads), and under **Settings → Firmware update** on the
-device, which also shows the running version. When the server's version is newer, the
-device offers to install it: it downloads the image into its second app partition, checks
-its SHA-256, and restarts into it. Recordings stay on the SD card. It refuses below 20 %
-battery unless on USB power. An image that doesn't boot as a valid app leaves the old
-firmware running. The version is the repository's `VERSION` file at build time, so bump it
-for every firmware you hand out; the device never installs an older or the same version.
-
-From scripts: `curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" --data-binary @firmware.bin $API/admin/firmware`.
+A recorder reads `firmware.json` of the latest release about once a day while its Wi-Fi
+is on anyway (after uploads), and under **Settings → Firmware update** on the device, which
+also shows the running version. When the release is newer than the firmware it runs, the
+device offers to install it: it downloads its board's image into its second app partition,
+checks the SHA-256, and restarts into it. Recordings stay on the SD card. It refuses below
+20 % battery unless on USB power. An image that doesn't boot as a valid app leaves the old
+firmware running. The firmware's version is the repository's `VERSION` file at build time,
+so releases carry their own version; the device never installs an older or the same one.
+A fork builds with `KNOWPOD_FIRMWARE_REPO=<owner>/<repo>` to update from its own releases.
 
 Devices running a firmware from before updates existed don't check; flash the first release
 with update support over USB once.

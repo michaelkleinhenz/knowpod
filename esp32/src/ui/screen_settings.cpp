@@ -97,16 +97,6 @@ static void install_firmware(const FirmwareOffer &offer)
 
 static void check_firmware()
 {
-    if (!config_backend_enabled()) {
-#ifdef HAS_TOUCH
-        ui_push(make_message("Firmware update", "Firmware comes from your KnowPod server. Sign in under "
-                                                "Settings > KnowPod account first."));
-#else
-        ui_push(make_message("Firmware update", "Firmware comes from your KnowPod server. Set \"backend\" "
-                                                "in /config.json first."));
-#endif
-        return;
-    }
     show_progress("Firmware update", "Checking for new firmware ...");
     FirmwareOffer offer = ota_check();
     String running = "This device runs firmware " + String(ota_version()) + ".";
@@ -114,8 +104,7 @@ static void check_firmware()
         ui_push(make_message("Firmware update", "Could not check for new firmware: " + offer.error));
     } else if (!offer.newer) {
         ui_push(make_message("Up to date", running + (offer.available ? String(" It is the newest.")
-                                     : String("\n\nYour KnowPod server has no firmware for it yet. An "
-                                              "administrator uploads it under Admin > Firmware."))));
+                                     : String("\n\nThe latest release has no firmware for this device."))));
     } else {
         ui_push(make_confirm("Install " + offer.version + "?",
                              running + " Version " + offer.version + " is available (" + megabytes(offer.size) +

@@ -781,42 +781,6 @@ async function restoreFrom(url: string, file: File): Promise<BackupSummary> {
   return data;
 }
 
-export interface FirmwareImage {
-  board: string;
-  version: string;
-  size: number;
-  sha256: string;
-  fileName?: string;
-  uploadedAt: string;
-}
-
-// uploadFirmware makes a firmware image the current one of its board and reports progress
-// (0..1). Board and version may be left empty when the file names them.
-function uploadFirmware(file: File, opts: { board?: string; version?: string }, onProgress: (fraction: number) => void): Promise<FirmwareImage> {
-  const q = new URLSearchParams({ name: file.name });
-  if (opts.board) q.set('board', opts.board);
-  if (opts.version) q.set('version', opts.version);
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', `/api/v1/admin/firmware?${q}`);
-    xhr.withCredentials = true;
-    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
-    xhr.onload = () => {
-      let data: (FirmwareImage & { error?: string; code?: string }) | null = null;
-      try {
-        data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
-      } catch {
-        // fall through
-      }
-      if (xhr.status >= 200 && xhr.status < 300 && data?.board) resolve(data);
-      else reject(new ApiError(xhr.status, data?.error || `Error ${xhr.status}`, data?.code));
-    };
-    xhr.onerror = () => reject(new ApiError(0, 'Network error during upload', 'network'));
-    xhr.send(file);
-  });
-}
-
 // uploadAttachment attaches a file to a note and reports progress (0..1).
 function uploadAttachment(noteId: string, file: File, onProgress: (fraction: number) => void): Promise<Attachment> {
   return new Promise((resolve, reject) => {
@@ -1025,9 +989,6 @@ export const api = {
     request<void>('PUT', `/admin/users/${encodeURIComponent(id)}/password`, { password }),
   deleteUser: (id: string) => request<void>('DELETE', `/admin/users/${encodeURIComponent(id)}`),
   backupURL: '/api/v1/admin/backup',
-  firmware: () => request<FirmwareImage[]>('GET', '/admin/firmware'),
-  uploadFirmware,
-  deleteFirmware: (board: string) => request<void>('DELETE', `/admin/firmware/${encodeURIComponent(board)}`),
   restoreBackup,
   personalBackupURL: '/api/v1/me/backup',
   restorePersonalBackup,

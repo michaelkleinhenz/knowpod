@@ -1062,23 +1062,6 @@ export const en = {
     },
     restoreConfirm: 'Replace ALL current data with the contents of “{{name}}”? This cannot be undone.',
   },
-  firmware: {
-    title: 'Recorder firmware',
-    hint: 'Firmware the knowpod recorders install over Wi-Fi. Each kind of recorder has one current image; recorders running an older version offer it under Settings → Firmware update and check for it about once a day.',
-    none: 'No firmware uploaded yet.',
-    meta: '{{size}} · uploaded {{date}} · {{file}}',
-    deleteConfirm: 'Remove the {{board}} firmware {{version}}? Recorders are then offered no update.',
-    upload: {
-      title: 'Upload firmware',
-      hint: 'Pick the firmware.bin from a build (esp32/.pio/build/<board>/firmware.bin) or a release’s knowpod-<version>-<board>.bin. The file says which recorder and version it is for; set them here only for files that don’t. A new image replaces the previous one of its recorder.',
-      board: 'Recorder',
-      version: 'Version',
-      fromFile: 'From the file',
-      button: 'Upload firmware…',
-      running: 'Uploading… {{percent}} %',
-      done: 'The {{board}} firmware {{version}} is ready. Recorders offer it the next time they check.',
-    },
-  },
   personalBackup: {
     download: {
       title: 'Download a backup of your notes',
@@ -1097,7 +1080,7 @@ export const en = {
   },
   admin: {
     title: 'Admin',
-    tabs: { users: 'Users', general: 'General', firmware: 'Firmware', backup: 'Backup' },
+    tabs: { users: 'Users', general: 'General', backup: 'Backup' },
   },
   settings: {
     title: 'Settings',

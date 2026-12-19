@@ -243,6 +243,8 @@ HttpResponse http_request(const String &url, const char *method, const HttpHeade
             chunked = true;
         else if (name == "content-length:")
             r.content_length = body_len = atol(value.c_str());
+        else if (name == "location:")
+            r.location = value;
         else if (name == "retry-after:")
             r.retry_after_s = value.toInt();
         else if (name == "upload-offset:")
