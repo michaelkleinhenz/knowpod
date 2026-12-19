@@ -13,6 +13,7 @@
 #if SCREEN_H >= 400
 #define LIVE_REFRESH_MS   1000     // at most one e-ink update a second
 #define CLEAN_EVERY_MS    600000   // a clean refresh now and then against ghosting
+#define FOCUS_MS          5000     // how long an earlier change of the summary stays in view
 #define STRIP_TOP         (STATUS_H + 2)
 #define STRIP_H           (HAS_BUTTONS_ROW ? 136 : 76)
 #ifdef HAS_TOUCH
@@ -23,6 +24,19 @@
 
 // Which live sections are shown; Up/Down (or a swipe) cycle through them
 enum LiveLayout { SHOW_BOTH, SHOW_SUMMARY, SHOW_TRANSCRIPT };
+
+// One rendered line of the summary
+struct SummaryRow {
+    String text;
+    Font font;
+    int indent;     // pixels from the margin
+    bool bullet;    // a dot before the line
+    int h;          // height in pixels
+    bool operator==(const SummaryRow &o) const
+    {
+        return font == o.font && indent == o.indent && bullet == o.bullet && text == o.text;
+    }
+};
 #endif
 
 class RecordingScreen : public Screen {
@@ -135,7 +149,8 @@ public:
         if (live) {
             uint32_t now = millis();
             if (now - last_draw < LIVE_REFRESH_MS) return;
-            if ((uint32_t)recorder_seconds() != shown_s || live_generation() != shown_generation) {
+            bool focus_over = focus_until && (int32_t)(now - focus_until) >= 0;
+            if ((uint32_t)recorder_seconds() != shown_s || live_generation() != shown_generation || focus_over) {
                 bool clean = now - last_clean > CLEAN_EVERY_MS;
                 if (clean) last_clean = now;
                 ui_dirty(clean);
@@ -166,7 +181,16 @@ private:
     uint32_t last_draw = 0;
     uint32_t last_clean = 0;
     uint32_t summary_at_s = 0;      // recording time when the summary last changed
-    String last_summary;
+    String last_summary, last_title;
+    std::vector<SummaryRow> rows;   // the summary as rendered lines
+    std::vector<bool> changed;      // per row: changed in the last update
+    int changed_first = -1;         // the first row the last update changed
+    uint32_t focus_until = 0;       // while set, the last change is marked (and shown if earlier)
+    bool jump_shown = false;        // the view shows an earlier change instead of the end
+    bool jump_done = false;         // that was shown; now the end, with its changes marked
+    bool end_changed = false;       // the last change also touched lines at the end
+
+    void update_summary(const LiveView &v);
 
     static Rect highlight_rect()
     {
@@ -201,9 +225,20 @@ void RecordingScreen::draw_live(const SessionInfo &info)
     shown_generation = live_generation();
     last_draw = millis();
     if (!last_clean) last_clean = last_draw;
-    if (v.summary != last_summary) {
+    if (v.summary != last_summary || v.summary_title != last_title) {
         last_summary = v.summary;
+        last_title = v.summary_title;
         summary_at_s = shown_s;
+        update_summary(v);
+    }
+    if (focus_until && (int32_t)(millis() - focus_until) >= 0) {
+        // After showing an earlier change, show the end, marked too if it changed
+        focus_until = 0;
+        if (jump_shown && end_changed && !jump_done) {
+            jump_done = true;
+            focus_until = millis() + FOCUS_MS;
+            if (!focus_until) focus_until = 1;
+        }
     }
 
     draw_strip(info, v);
@@ -329,41 +364,30 @@ void RecordingScreen::draw_transcript(int top, int bottom, const LiveView &v)
     }
 }
 
-// The running summary from the top; Markdown headings bold, bullets as dots
-void RecordingScreen::draw_summary(int top, int bottom, const LiveView &v)
+// The summary as rendered lines: the title, Markdown headings bold, bullets with a dot
+static std::vector<SummaryRow> summary_rows(const LiveView &v, int width)
 {
-    String age;
-    if (!v.summary.isEmpty()) {
-        uint32_t ago = shown_s - summary_at_s;
-        age = ago < 10 ? String("just updated") : "updated " + format_duration(ago) + " ago";
-    } else if (!v.summaries && v.state == LIVE_ON) {
-        age = "not offered by the server";
+    std::vector<SummaryRow> out;
+    if (!v.summary_title.isEmpty()) {
+        for (const String &l : wrap_text(v.summary_title, FONT_MEDIUM, width))
+            out.push_back({l, FONT_MEDIUM, 0, false, line_height(FONT_MEDIUM)});
+        out.push_back({String(), FONT_SMALL, 0, false, 4});
     }
-    draw_section_header(top, "SUMMARY", age);
-    int y = top + 36;
-    int width = SCREEN_W - 2 * MARGIN;
-
-    if (v.summary.isEmpty()) {
-        String msg = v.state == LIVE_ON || v.state == LIVE_FINISHING
-                         ? "A summary appears after the first minute or so and is updated as the recording goes on."
-                         : "The summary is made from the live transcript.";
-        draw_paragraph(MARGIN, y, width, msg, FONT_BODY, bottom);
-        return;
-    }
-    if (!v.summary_title.isEmpty())
-        y = draw_paragraph(MARGIN, y, width, v.summary_title, FONT_MEDIUM, bottom) + 4;
-
     int pos = 0;
     const String &md = v.summary;
-    while (pos <= (int)md.length() && y < bottom) {
+    while (pos <= (int)md.length()) {
         int nl = md.indexOf('\n', pos);
         String line = md.substring(pos, nl < 0 ? md.length() : nl);
         pos = nl < 0 ? md.length() + 1 : nl + 1;
         line.trim();
         line.replace("**", "");
-        if (line.isEmpty()) { y += 6; continue; }
+        if (line.isEmpty()) {
+            if (!out.empty() && out.back().text.length()) out.push_back({String(), FONT_SMALL, 0, false, 6});
+            continue;
+        }
         Font font = FONT_SMALL;
         int indent = 0;
+        bool bullet = false;
         if (line.startsWith("#")) {
             while (line.startsWith("#")) line.remove(0, 1);
             line.trim();
@@ -372,19 +396,118 @@ void RecordingScreen::draw_summary(int top, int bottom, const LiveView &v)
             line = "[ ] " + line.substring(6);
         } else if (line.startsWith("- ") || line.startsWith("* ")) {
             line = line.substring(2);
-            gfx().fillCircle(MARGIN + 5, y + font_ascent(FONT_SMALL) / 2 + 2, 3, INK);
+            bullet = true;
             indent = 18;
         }
-        int lh = line_height(font);
+        bool first = true;
         for (const String &l : wrap_text(line, font, width - indent)) {
-            if (y + lh > bottom) {
-                draw_text(SCREEN_W - MARGIN - text_width("...", FONT_BOLD), bottom - 2, "...", FONT_BOLD);
-                return;
-            }
-            draw_text(MARGIN + indent, y + font_ascent(font), l.c_str(), font);
-            y += lh;
+            out.push_back({l, font, indent, bullet && first, line_height(font)});
+            first = false;
         }
     }
+    while (!out.empty() && out.back().text.isEmpty()) out.pop_back();
+    return out;
+}
+
+// A new summary came: find the lines that changed (the ones not in a longest common
+// subsequence with the old lines), so the view can follow them
+void RecordingScreen::update_summary(const LiveView &v)
+{
+    std::vector<SummaryRow> next = summary_rows(v, SCREEN_W - 2 * MARGIN);
+    size_t n = next.size(), o = rows.size();
+    changed.assign(n, true);
+    // Common lines at both ends need no table
+    size_t head = 0;
+    while (head < n && head < o && next[head] == rows[head]) changed[head++] = false;
+    size_t tail = 0;
+    while (tail < n - head && tail < o - head && next[n - 1 - tail] == rows[o - 1 - tail]) changed[n - 1 - ++tail + 1] = false;
+    size_t a = n - head - tail, b = o - head - tail;   // the middle parts
+    if (a && b && a * b <= 20000) {
+        std::vector<uint16_t> t((a + 1) * (b + 1), 0);   // t[i][j]: LCS of next[i..], old[j..]
+        auto at = [&](size_t i, size_t j) -> uint16_t & { return t[i * (b + 1) + j]; };
+        for (size_t i = a; i-- > 0;)
+            for (size_t j = b; j-- > 0;)
+                at(i, j) = next[head + i] == rows[head + j] ? at(i + 1, j + 1) + 1 : max(at(i + 1, j), at(i, j + 1));
+        for (size_t i = 0, j = 0; i < a && j < b;) {
+            if (next[head + i] == rows[head + j]) { changed[head + i] = false; i++; j++; }
+            else if (at(i + 1, j) >= at(i, j + 1)) i++;
+            else j++;
+        }
+    }
+    for (size_t i = 0; i < n; i++)
+        if (next[i].text.isEmpty()) changed[i] = false;   // spacing isn't a change
+    rows = std::move(next);
+
+    changed_first = -1;
+    for (size_t i = 0; i < n; i++) if (changed[i]) { changed_first = (int)i; break; }
+    if (changed_first < 0 && n != o && n) changed_first = (int)min(head, n - 1);   // only lines removed
+    jump_shown = jump_done = false;
+    if (changed_first < 0) return;
+    focus_until = millis() + FOCUS_MS;
+    if (!focus_until) focus_until = 1;
+}
+
+// The running summary. Like the transcript it shows its newest end, so it can be watched
+// while it is written; when an update changed something further up, the view jumps there
+// for a few seconds. Changed lines are marked with a bar in the margin meanwhile.
+void RecordingScreen::draw_summary(int top, int bottom, const LiveView &v)
+{
+    GFXcanvas1 &g = gfx();
+    int y0 = top + 36;
+    int width = SCREEN_W - 2 * MARGIN;
+    int n = (int)rows.size();
+    int avail = bottom - y0;
+
+    // The first row of the view that ends with the last row
+    int end_first = n;
+    for (int h = 0; end_first > 0 && h + rows[end_first - 1].h <= avail; end_first--) h += rows[end_first - 1].h;
+    bool focused = focus_until && changed_first >= 0;
+    int first = end_first;
+    bool jumped = false;
+    end_changed = false;
+    for (int i = end_first; i < n && i < (int)changed.size(); i++) end_changed |= changed[i];
+    if (focused && !jump_done && changed_first < end_first) {
+        // The change is above the end: show it, with a line of context before it
+        first = max(0, changed_first - 1);
+        while (first > 0 && rows[first].text.isEmpty()) first--;
+        first = min(first, end_first);
+        jumped = first < end_first;
+    }
+    jump_shown = jumped;
+
+    String note;
+    if (!v.summary.isEmpty()) {
+        uint32_t ago = shown_s - summary_at_s;
+        if (jumped) note = "revised further up";
+        else note = ago < 10 ? String("just updated") : "updated " + format_duration(ago) + " ago";
+    } else if (!v.summaries && v.state == LIVE_ON) {
+        note = "not offered by the server";
+    }
+    draw_section_header(top, "SUMMARY", note);
+
+    if (v.summary.isEmpty()) {
+        String msg = v.state == LIVE_ON || v.state == LIVE_FINISHING
+                         ? "A summary appears after the first minute or so and is updated as the recording goes on."
+                         : "The summary is made from the live transcript.";
+        draw_paragraph(MARGIN, y0, width, msg, FONT_BODY, bottom);
+        return;
+    }
+
+    // Dots in the margin when there is more above or below the view
+    if (first > 0)
+        for (int x = SCREEN_W - MARGIN - 30; x < SCREEN_W - MARGIN; x += 6) g.fillCircle(x, y0 - 3, 1, INK);
+    int y = y0;
+    int i = first;
+    for (; i < n && y + rows[i].h <= bottom; i++) {
+        const SummaryRow &r = rows[i];
+        if (focused && i < (int)changed.size() && changed[i])
+            g.fillRect(MARGIN / 2 - 2, y + 2, 4, r.h - 2, INK);
+        if (r.bullet) g.fillCircle(MARGIN + 5, y + font_ascent(FONT_SMALL) / 2 + 2, 3, INK);
+        if (r.text.length()) draw_text(MARGIN + r.indent, y + font_ascent(r.font), r.text.c_str(), r.font);
+        y += r.h;
+    }
+    if (i < n)
+        for (int x = SCREEN_W - MARGIN - 30; x < SCREEN_W - MARGIN; x += 6) g.fillCircle(x, bottom - 2, 1, INK);
 }
 
 #endif

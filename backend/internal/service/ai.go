@@ -228,13 +228,16 @@ type OpenRouterView struct {
 	APIKeyConfigured bool   `json:"apiKeyConfigured"`
 	APIKeyHint       string `json:"apiKeyHint,omitempty"` // last characters, e.g. "…a1b2"
 	// TranscriptionProvider transcribes audio: "openrouter" or "elevenlabs".
-	TranscriptionProvider      string    `json:"transcriptionProvider"`
-	ElevenLabsAPIKeyConfigured bool      `json:"elevenLabsApiKeyConfigured"`
-	ElevenLabsAPIKeyHint       string    `json:"elevenLabsApiKeyHint,omitempty"`
-	TranscriptionModel         string    `json:"transcriptionModel"`
-	SummaryModel               string    `json:"summaryModel"`
-	DocumentModel              string    `json:"documentModel"` // empty: the transcription model
-	UpdatedAt                  time.Time `json:"updatedAt,omitempty"`
+	TranscriptionProvider      string `json:"transcriptionProvider"`
+	ElevenLabsAPIKeyConfigured bool   `json:"elevenLabsApiKeyConfigured"`
+	ElevenLabsAPIKeyHint       string `json:"elevenLabsApiKeyHint,omitempty"`
+	TranscriptionModel         string `json:"transcriptionModel"`
+	SummaryModel               string `json:"summaryModel"`
+	DocumentModel              string `json:"documentModel"` // empty: the transcription model
+	// LiveSummaryInterval is how often (seconds) live summaries are updated: 1 as fast as
+	// possible, -1 never.
+	LiveSummaryInterval int       `json:"liveSummaryInterval"`
+	UpdatedAt           time.Time `json:"updatedAt,omitempty"`
 }
 
 // OpenRouterUpdate changes settings. Nil fields are left unchanged; an empty APIKey or
@@ -246,6 +249,7 @@ type OpenRouterUpdate struct {
 	TranscriptionModel    *string `json:"transcriptionModel,omitempty"`
 	SummaryModel          *string `json:"summaryModel,omitempty"`
 	DocumentModel         *string `json:"documentModel,omitempty"`
+	LiveSummaryInterval   *int    `json:"liveSummaryInterval,omitempty"`
 }
 
 // Settings returns the current OpenRouter configuration.
@@ -286,6 +290,13 @@ func (s *AIService) UpdateSettings(ctx context.Context, u OpenRouterUpdate) (*Op
 	if u.DocumentModel != nil {
 		st.DocumentModel = strings.TrimSpace(*u.DocumentModel)
 	}
+	if u.LiveSummaryInterval != nil {
+		v := *u.LiveSummaryInterval
+		if v != settings.LiveSummaryNever && (v < settings.LiveSummaryFastest || v > settings.LiveSummaryMax) {
+			return nil, invalid("the live summary interval is %d (never) or 1 to %d seconds", settings.LiveSummaryNever, settings.LiveSummaryMax)
+		}
+		st.LiveSummaryInterval = v
+	}
 	for _, m := range []string{st.TranscriptionModel, st.SummaryModel, st.DocumentModel} {
 		if len(m) > 200 || strings.ContainsAny(m, " \t\n") {
 			return nil, invalid("model IDs look like \"google/gemini-2.5-flash\"")
@@ -302,13 +313,18 @@ func (s *AIService) UpdateSettings(ctx context.Context, u OpenRouterUpdate) (*Op
 }
 
 func view(st *settings.OpenRouter) *OpenRouterView {
-	return &OpenRouterView{
+	v := &OpenRouterView{
 		APIKeyConfigured: st.APIKey != "", APIKeyHint: keyHint(st.APIKey),
 		TranscriptionProvider:      st.Provider(),
 		ElevenLabsAPIKeyConfigured: st.ElevenLabsAPIKey != "", ElevenLabsAPIKeyHint: keyHint(st.ElevenLabsAPIKey),
 		TranscriptionModel: st.TranscriptionModel,
 		SummaryModel:       st.SummaryModel, DocumentModel: st.DocumentModel, UpdatedAt: st.UpdatedAt,
+		LiveSummaryInterval: st.LiveSummaryInterval,
 	}
+	if v.LiveSummaryInterval == 0 {
+		v.LiveSummaryInterval = settings.LiveSummaryDefault
+	}
+	return v
 }
 
 // keyHint shows the last characters of an API key, e.g. "…a1b2".

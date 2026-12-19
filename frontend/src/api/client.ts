@@ -655,6 +655,9 @@ export interface OpenRouterSettings {
   summaryModel: string;
   // Reads document pages; empty uses the transcription model.
   documentModel: string;
+  // How often (seconds) the running summary of a live recording is updated: 1 as fast as
+  // possible, -1 never.
+  liveSummaryInterval: number;
   updatedAt?: string;
 }
 
@@ -666,6 +669,7 @@ export interface OpenRouterUpdate {
   transcriptionModel?: string;
   summaryModel?: string;
   documentModel?: string;
+  liveSummaryInterval?: number;
 }
 
 // RemarkableSettings is the user's link to the reMarkable cloud.

@@ -1,10 +1,22 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { api, ModelOption, OpenRouterUpdate, OpenRouterSettings as Settings, TranscriptionProvider } from '../api/client';
 import { locale } from '../i18n';
 import { errorText } from '../lib/errors';
 
 const SUGGESTED = 'google/gemini-2.5-flash';
+
+// The choices for how often live summaries are updated, in seconds: 1 is as fast as
+// possible, -1 never.
+const LIVE_SUMMARY_INTERVALS = [1, 15, 30, 60, 120, 300, -1];
+
+function liveSummaryLabel(seconds: number, t: TFunction): string {
+  if (seconds < 0) return t('settings.ai.liveSummaryNever');
+  if (seconds <= 1) return t('settings.ai.liveSummaryFastest');
+  if (seconds % 60 === 0) return t('settings.ai.liveSummaryMinutes', { count: seconds / 60 });
+  return t('settings.ai.liveSummarySeconds', { count: seconds });
+}
 
 // usePrice formats OpenRouter's USD-per-token price as USD per million tokens.
 function usePrice() {
@@ -88,6 +100,7 @@ export function OpenRouterSettings() {
   const [transcriptionModel, setTranscriptionModel] = useState('');
   const [summaryModel, setSummaryModel] = useState('');
   const [documentModel, setDocumentModel] = useState('');
+  const [liveSummaryInterval, setLiveSummaryInterval] = useState(15);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -100,6 +113,7 @@ export function OpenRouterSettings() {
         setTranscriptionModel(s.transcriptionModel);
         setSummaryModel(s.summaryModel);
         setDocumentModel(s.documentModel ?? '');
+        setLiveSummaryInterval(s.liveSummaryInterval || 15);
       },
       (e) => setError(errorText(e, t)),
     );
@@ -133,7 +147,13 @@ export function OpenRouterSettings() {
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    const update: OpenRouterUpdate = { transcriptionProvider: provider, transcriptionModel, summaryModel, documentModel };
+    const update: OpenRouterUpdate = {
+      transcriptionProvider: provider,
+      transcriptionModel,
+      summaryModel,
+      documentModel,
+      liveSummaryInterval,
+    };
     if (apiKey.trim()) update.apiKey = apiKey.trim();
     if (elevenLabsKey.trim()) update.elevenLabsApiKey = elevenLabsKey.trim();
     save(update);
@@ -297,6 +317,21 @@ export function OpenRouterSettings() {
           }
           onChange={setDocumentModel}
         />
+
+        <label>
+          {t('settings.ai.liveSummaryInterval')}
+          <select value={liveSummaryInterval} onChange={(e) => setLiveSummaryInterval(Number(e.target.value))}>
+            {LIVE_SUMMARY_INTERVALS.map((v) => (
+              <option key={v} value={v}>
+                {liveSummaryLabel(v, t)}
+              </option>
+            ))}
+            {!LIVE_SUMMARY_INTERVALS.includes(liveSummaryInterval) && (
+              <option value={liveSummaryInterval}>{liveSummaryLabel(liveSummaryInterval, t)}</option>
+            )}
+          </select>
+        </label>
+        <p className="muted field-hint">{t('settings.ai.liveSummaryHint')}</p>
 
         {error && <p className="error">{error}</p>}
         {saved && <p className="success">{t('settings.ai.saved')}</p>}

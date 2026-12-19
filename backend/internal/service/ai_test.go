@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/michaelkleinhenz/knowpod-service/backend/internal/audio"
 	"github.com/michaelkleinhenz/knowpod-service/backend/internal/audio/audiotest"
@@ -186,6 +187,28 @@ func TestSettings(t *testing.T) {
 	bad := "not a model"
 	if _, err := s.UpdateSettings(ctx, OpenRouterUpdate{SummaryModel: &bad}); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("invalid model: %v", err)
+	}
+	if v.LiveSummaryInterval != 15 {
+		t.Fatalf("default live summary interval = %d", v.LiveSummaryInterval)
+	}
+	if every, ok := s.LiveSummaryEvery(ctx); !ok || every != 15*time.Second {
+		t.Fatalf("live summary every %v, %v", every, ok)
+	}
+	for _, c := range []struct {
+		in    int
+		every time.Duration
+		on    bool
+	}{{1, time.Second, true}, {60, time.Minute, true}, {-1, 0, false}} {
+		v, err := s.UpdateSettings(ctx, OpenRouterUpdate{LiveSummaryInterval: &c.in})
+		every, on := s.LiveSummaryEvery(ctx)
+		if err != nil || v.LiveSummaryInterval != c.in || every != c.every || on != c.on {
+			t.Fatalf("interval %d: view %+v, every %v, on %v, err %v", c.in, v, every, on, err)
+		}
+	}
+	for _, in := range []int{0, -2, 3601} {
+		if _, err := s.UpdateSettings(ctx, OpenRouterUpdate{LiveSummaryInterval: &in}); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("interval %d: %v", in, err)
+		}
 	}
 	empty := ""
 	if v, _ = s.UpdateSettings(ctx, OpenRouterUpdate{APIKey: &empty}); v.APIKeyConfigured || s.CanSummarize(ctx) {

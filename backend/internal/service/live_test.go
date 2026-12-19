@@ -61,11 +61,22 @@ func (f *fakeRealtime) Close() error { f.closed = true; return nil }
 type fakeSummarizer struct {
 	mu    sync.Mutex
 	calls []string
+	every time.Duration
+	never bool
 }
 
 func (f *fakeSummarizer) LiveTranscriptionKey(context.Context) string { return "xi-key" }
-func (f *fakeSummarizer) CanSummarizeLive(context.Context) bool       { return true }
-func (f *fakeSummarizer) LiveSummary(_ context.Context, _ string, prev *recording.Summary, more string) (*recording.Summary, error) {
+func (f *fakeSummarizer) LiveSummaryEvery(context.Context) (time.Duration, bool) {
+	if f.never {
+		return 0, false
+	}
+	if f.every == 0 {
+		return 15 * time.Second, true
+	}
+	return f.every, true
+}
+func (f *fakeSummarizer) LiveSummary(_ context.Context, _ string, prev *recording.Summary, transcript string, summarized int) (*recording.Summary, error) {
+	more := strings.TrimLeft(transcript[summarized:], "\n")
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, more)
@@ -132,6 +143,31 @@ func TestLiveSessionTranscribesAndSummarizes(t *testing.T) {
 	}
 }
 
+func TestLiveSummaryTurnedOff(t *testing.T) {
+	repo := memory.NewLive()
+	speech := &fakeRealtime{words: []string{"hello", "there"}}
+	sum := &fakeSummarizer{never: true}
+	s := NewLiveService(repo, speech, sum, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	audio := make(chan []byte, 2)
+	audio <- make([]byte, liveChunk)
+	audio <- make([]byte, liveChunk)
+	close(audio)
+	var first *LiveEvent
+	err := s.Run(context.Background(), dev1, "rec-1", audio, func(ev LiveEvent) error {
+		if first == nil {
+			first = &ev
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, _ := repo.Get(context.Background(), dev1.ID, "rec-1")
+	if first.Type != "ready" || first.Summary || live.Summary != nil || len(sum.calls) != 0 || live.Transcript == "" {
+		t.Fatalf("first %+v, live %+v, calls %v", first, live, sum.calls)
+	}
+}
+
 func TestLiveUnavailableWithoutKey(t *testing.T) {
 	ai, _ := newAI(t, &fakeAI{})
 	s := NewLiveService(memory.NewLive(), &fakeRealtime{}, ai, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -193,7 +229,8 @@ func TestLiveSummaryPrompt(t *testing.T) {
 	fake := &fakeAI{answer: `{"title":"Plan","summary":"- Ship it","actionItems":[{"text":"Ship the release"}]}`}
 	ai, _ := newAI(t, fake)
 	prev := &recording.Summary{Title: "Start", Markdown: "- Hello", ActionItems: []recording.ActionItem{{Text: "Say hi"}}}
-	got, err := ai.LiveSummary(context.Background(), "user-1", prev, "[0:10] Let's ship it.")
+	transcript := "[0:00] Hello, we ship on Friday.\n[0:10] No wait, Monday."
+	got, err := ai.LiveSummary(context.Background(), "user-1", prev, transcript, len("[0:00] Hello, we ship on Friday."))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,9 +238,37 @@ func TestLiveSummaryPrompt(t *testing.T) {
 		t.Fatalf("summary = %+v", got)
 	}
 	msgs := fake.requests[0].Messages
-	user := msgs[1].Content.(string)
-	if !strings.Contains(msgs[0].Content.(string), "running summary") ||
-		!strings.Contains(user, `"title":"Start"`) || !strings.Contains(user, "Say hi") || !strings.Contains(user, "Let's ship it.") {
-		t.Fatalf("prompt = %v", msgs)
+	system, user := msgs[0].Content.(string), msgs[1].Content.(string)
+	if !strings.Contains(system, "running summary") || !strings.Contains(system, "Rewrite the summary as a whole") {
+		t.Fatalf("system = %s", system)
+	}
+	// The whole transcript is sent, with the new part after the marker, so earlier parts
+	// of the summary can be revised.
+	want := "Transcript so far:\n\n[0:00] Hello, we ship on Friday.\n\n--- new since your previous answer ---\n\n[0:10] No wait, Monday."
+	if !strings.Contains(user, `"title":"Start"`) || !strings.Contains(user, "Say hi") || !strings.HasSuffix(user, want) {
+		t.Fatalf("user = %q", user)
+	}
+}
+
+func TestLiveSummaryInputLongTranscript(t *testing.T) {
+	line := strings.Repeat("x", 99) + "\n"
+	old := strings.Repeat(line, liveSummaryWindow/100+50)
+	transcript := old + "[9:00] The new part."
+	prev := &recording.Summary{Title: "T", Markdown: "- a"}
+	user := liveSummaryInput(prev, transcript, len(old))
+	if !strings.Contains(user, "End of the transcript so far") || !strings.HasSuffix(user, "--- new since your previous answer ---\n\n[9:00] The new part.") {
+		t.Fatalf("user = %.200q...", user)
+	}
+	if len(user) > liveSummaryWindow+1000 {
+		t.Fatalf("user message is %d bytes", len(user))
+	}
+	// A new part longer than the window is still sent whole.
+	user = liveSummaryInput(prev, transcript, 10)
+	if !strings.Contains(user, "[9:00] The new part.") || len(user) < len(transcript)-100 {
+		t.Fatalf("new part cut: %d of %d", len(user), len(transcript))
+	}
+	// First update: no marker.
+	if user = liveSummaryInput(nil, "[0:00] Hi.", 0); strings.Contains(user, "---") || !strings.HasSuffix(user, "[0:00] Hi.") {
+		t.Fatalf("first = %q", user)
 	}
 }
