@@ -144,7 +144,7 @@ func newAPIFixture(t *testing.T) *apiFixture {
 	pocketSvc := service.NewPocketService(recs, users, folderRepo, nil, spool, 1<<20, log)
 	pocketSvc.Uploads = manual
 	s := NewServer(Deps{
-		Backup: backup, PersonalBackup: personal,
+		Backup: backup, PersonalBackup: personal, Firmware: service.NewFirmwareService(memory.NewSettings(), objects),
 		Cfg: config.Config{AdminToken: adminToken}, Log: log, Auth: auth,
 		Users:   userSvc,
 		Devices: service.NewDeviceService(devs), Uploads: service.NewUploadService(recs, spool, 1<<30),

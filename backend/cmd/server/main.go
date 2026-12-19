@@ -237,6 +237,7 @@ func main() {
 		Labels: labelSvc, Folders: folderSvc, Remarkable: remarkableSvc, Notifications: notifySvc,
 		Filters: filterSvc, Times: timeSvc, Calendar: calendarSvc, MCP: mcpSvc, OAuth: oauthSvc, Events: events,
 		Email: emailSvc, Ask: askSvc, Briefings: briefingSvc, Backup: backupSvc, PersonalBackup: personalBackupSvc, Assistant: assistantSvc, Version: version,
+		Firmware: service.NewFirmwareService(settingsRepo, objects),
 	})
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,

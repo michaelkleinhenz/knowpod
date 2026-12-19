@@ -70,8 +70,10 @@ type Server struct {
 	// assistant runs the users' own AI models on their notes.
 	assistant *service.AssistantService
 	live      *service.LiveService
-	version   string
-	now       func() time.Time
+	// firmware keeps the recorders' firmware images for updates over the air.
+	firmware *service.FirmwareService
+	version  string
+	now      func() time.Time
 }
 
 // Deps are the server's constructor dependencies. Handlers of missing services are still
@@ -119,6 +121,8 @@ type Deps struct {
 	Assistant *service.AssistantService
 	// Live is optional in tests that don't use it; without it live sessions are off.
 	Live *service.LiveService
+	// Firmware is optional in tests that don't use it; without it firmware updates are off.
+	Firmware *service.FirmwareService
 	// Version is the app version, reported by the MCP server.
 	Version string
 }
@@ -134,7 +138,7 @@ func NewServer(d Deps) *Server {
 		manual: d.Manual, actions: d.Actions, objects: d.Objects, pocket: d.Pocket, ai: d.AI, themes: d.Themes,
 		labels: d.Labels, folders: d.Folders, remarkable: d.Remarkable, notifications: d.Notifications,
 		filters: d.Filters, times: d.Times, calendar: d.Calendar, mcp: d.MCP, oauth: d.OAuth, events: d.Events,
-		email: d.Email, ask: d.Ask, briefings: d.Briefings, backup: d.Backup, personalBackup: d.PersonalBackup, assistant: d.Assistant, live: d.Live, version: cmp.Or(d.Version, "dev"),
+		email: d.Email, ask: d.Ask, briefings: d.Briefings, backup: d.Backup, personalBackup: d.PersonalBackup, assistant: d.Assistant, live: d.Live, firmware: d.Firmware, version: cmp.Or(d.Version, "dev"),
 		now: time.Now,
 	}
 }
@@ -200,6 +204,8 @@ func (s *Server) Router() http.Handler {
 			d.Patch("/uploads/{id}", s.handleAppendUpload)
 			d.Put("/uploads/{id}/highlights", s.handleSetHighlights)
 			d.Get("/live", s.handleLive)
+			d.Get("/firmware", s.handleDeviceFirmware)
+			d.Get("/firmware/download", s.handleDownloadFirmware)
 		})
 
 		// --- webhooks from external services (authenticated by their signatures) ---
@@ -364,6 +370,9 @@ func (s *Server) Router() http.Handler {
 			a.With(httprate.LimitByIP(20, time.Hour)).Post("/settings/elevenlabs/test", s.handleTestElevenLabs)
 			a.With(httprate.LimitByIP(6, time.Hour)).Get("/backup", s.handleBackup)
 			a.With(httprate.LimitByIP(6, time.Hour)).Post("/restore", s.handleRestore)
+			a.Get("/firmware", s.handleListFirmware)
+			a.Post("/firmware", s.handleUploadFirmware)
+			a.Delete("/firmware/{board}", s.handleDeleteFirmware)
 		})
 	})
 

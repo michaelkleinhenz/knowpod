@@ -105,3 +105,24 @@ type Email struct {
 func (e *Email) Configured() bool {
 	return e.Region != "" && e.AccessKeyID != "" && e.SecretAccessKey != "" && e.From != ""
 }
+
+// FirmwareImage is a firmware image an administrator uploaded for one kind of recorder.
+// Recorders of that board check for it over Wi-Fi and install it when it is newer than the
+// firmware they run.
+type FirmwareImage struct {
+	// Board is the build environment the firmware is for, e.g. "reterminal-sticky".
+	Board   string `bson:"board"`
+	Version string `bson:"version"`
+	Size    int64  `bson:"size"`
+	SHA256  string `bson:"sha256"`
+	// Key is the image's object in the object store.
+	Key        string    `bson:"key"`
+	FileName   string    `bson:"fileName,omitempty"`
+	UploadedAt time.Time `bson:"uploadedAt"`
+}
+
+// Firmware holds the current firmware image of each board.
+type Firmware struct {
+	Images    []FirmwareImage `bson:"images"`
+	UpdatedAt time.Time       `bson:"updatedAt"`
+}

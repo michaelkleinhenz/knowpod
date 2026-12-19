@@ -1064,6 +1064,23 @@ export const de: Translation = {
     },
     restoreConfirm: 'ALLE aktuellen Daten durch den Inhalt von „{{name}}“ ersetzen? Das lässt sich nicht rückgängig machen.',
   },
+  firmware: {
+    title: 'Rekorder-Firmware',
+    hint: 'Firmware, die die knowpod-Rekorder über WLAN installieren. Jede Rekorder-Art hat ein aktuelles Image; Rekorder mit einer älteren Version bieten es unter Settings → Firmware update an und prüfen etwa einmal am Tag darauf.',
+    none: 'Noch keine Firmware hochgeladen.',
+    meta: '{{size}} · hochgeladen {{date}} · {{file}}',
+    deleteConfirm: 'Die {{board}}-Firmware {{version}} entfernen? Die Rekorder bekommen dann kein Update angeboten.',
+    upload: {
+      title: 'Firmware hochladen',
+      hint: 'Wähle die firmware.bin eines Builds (esp32/.pio/build/<board>/firmware.bin) oder die knowpod-<version>-<board>.bin eines Releases. Die Datei sagt, für welchen Rekorder und welche Version sie ist; gib beides hier nur bei Dateien an, die es nicht tun. Ein neues Image ersetzt das bisherige seines Rekorders.',
+      board: 'Rekorder',
+      version: 'Version',
+      fromFile: 'Aus der Datei',
+      button: 'Firmware hochladen…',
+      running: 'Lädt hoch… {{percent}} %',
+      done: 'Die {{board}}-Firmware {{version}} ist bereit. Die Rekorder bieten sie an, sobald sie das nächste Mal prüfen.',
+    },
+  },
   personalBackup: {
     download: {
       title: 'Backup deiner Notizen herunterladen',
@@ -1082,7 +1099,7 @@ export const de: Translation = {
   },
   admin: {
     title: 'Admin',
-    tabs: { users: 'Benutzer', general: 'Allgemein', backup: 'Backup' },
+    tabs: { users: 'Benutzer', general: 'Allgemein', firmware: 'Firmware', backup: 'Backup' },
   },
   settings: {
     title: 'Einstellungen',

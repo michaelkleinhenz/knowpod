@@ -679,6 +679,7 @@ type Settings struct {
 	openRouter settings.OpenRouter
 	email      settings.Email
 	webPush    *settings.WebPush
+	firmware   settings.Firmware
 }
 
 // NewSettings builds an empty repository.
@@ -709,6 +710,22 @@ func (m *Settings) SaveEmail(_ context.Context, s *settings.Email) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.email = *s
+	return nil
+}
+
+func (m *Settings) Firmware(context.Context) (*settings.Firmware, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.firmware
+	s.Images = append([]settings.FirmwareImage(nil), s.Images...)
+	return &s, nil
+}
+
+func (m *Settings) SaveFirmware(_ context.Context, s *settings.Firmware) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.firmware = *s
+	m.firmware.Images = append([]settings.FirmwareImage(nil), s.Images...)
 	return nil
 }
 
