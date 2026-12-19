@@ -24,6 +24,7 @@ struct HttpResponse {
     int    retry_after_s = 0;    // "Retry-After" header (seconds form), if present
     String cookies;              // "name=value" of each Set-Cookie header, joined with "; "
     long   content_length = -1;  // "Content-Length" header, if present
+    String location;             // "Location" header (redirects), if present
     bool   complete = true;      // with a sink: the whole body arrived and the sink took it
 };
 
