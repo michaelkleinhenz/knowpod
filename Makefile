@@ -1,7 +1,7 @@
 # knowpod-service build. The frontend is built separately and embedded into the backend binary so a
 # single artifact serves both the web UI and the API.
 
-.PHONY: build frontend backend test clean version set-version desktop-deps desktop-run desktop desktop-linux desktop-windows desktop-mac desktop-all android-deps android android-test ios-deps ios app-build
+.PHONY: build frontend backend test clean version set-version desktop-deps desktop-run desktop desktop-linux desktop-windows desktop-mac desktop-all android-deps android android-test ios-deps ios app-build release
 
 # Server the desktop and mobile apps connect to on their first start, e.g.
 # `make desktop SERVER_URL=https://knowpod.example.com`. Without it the app asks for one.
@@ -115,6 +115,26 @@ REF ?= $(shell git rev-parse --abbrev-ref HEAD)
 app-build:
 	gh workflow run desktop.yml --ref "$(REF)" $(if $(SERVER_URL),-f server_url=$(SERVER_URL))
 	@echo 'Started; follow it with `gh run watch` or under Actions → Build and release.'
+
+# Cut a release: on an up-to-date, clean main, set the version (as set-version), refresh the
+# lockfiles, commit "Release <V>", push main, then tag desktop-v<V> and push the tag. The tag
+# starts the Build and release workflow, which builds everything and publishes the release.
+release:
+	@test -n "$(V)" || { echo 'usage: make release V=1.2.0'; exit 1; }
+	@test "$$(git rev-parse --abbrev-ref HEAD)" = main || { echo 'release: switch to main first'; exit 1; }
+	@test -z "$$(git status --porcelain)" || { echo 'release: commit or stash your changes first'; exit 1; }
+	git fetch origin main --tags
+	@test "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/main)" || { echo 'release: main is not in step with origin/main; pull or push first'; exit 1; }
+	@! git rev-parse -q --verify "refs/tags/desktop-v$(V)" >/dev/null || { echo 'release: tag desktop-v$(V) already exists'; exit 1; }
+	$(MAKE) set-version V=$(V)
+	cd frontend && npm install --package-lock-only --no-audit --no-fund
+	cd desktop && npm install --package-lock-only --no-audit --no-fund
+	cd mobile && npm install --package-lock-only --no-audit --no-fund
+	git commit -am "Release $(V)"
+	git push origin main
+	git tag "desktop-v$(V)"
+	git push origin "desktop-v$(V)"
+	@echo 'Released $(V); follow the build with `gh run watch` or under Actions → Build and release.'
 
 test:
 	cd backend && go test ./...
