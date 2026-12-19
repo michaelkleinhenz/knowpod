@@ -132,6 +132,7 @@ public:
     void add_header(const String &label, const String &right = String());
     void add_field(const String &label, const String &value);
     void add_space(int px);
+    void reserve(size_t bytes) { text.reserve(bytes); }   // before adding long texts
     void draw();
     bool on_button(const ButtonEvent &ev);
     int page() const { return current; }
