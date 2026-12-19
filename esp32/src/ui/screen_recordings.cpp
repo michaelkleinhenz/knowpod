@@ -1,6 +1,8 @@
 #include "screens.h"
 #include <ArduinoJson.h>
 #include "audio/audio.h"
+#include "net/ble.h"
+#include "net/live.h"
 #include "proc/worker.h"
 #include "store/config.h"
 #include "store/recordings.h"
@@ -10,6 +12,67 @@
 #else
 #define COMPACT_DATES false
 #endif
+
+// ============================================================
+// Deleting
+// ============================================================
+
+// Why the recording can't be deleted right now, "" when it can.
+static String delete_blocker(const String &id)
+{
+    RecordingInfo info;
+    if (recording_info(id, info) && info.state == "recording") return "This recording is still running.";
+    if (worker_current_id() == id) return "This recording is being uploaded. Try again in a moment.";
+    if (ble_current_id() == id) return "The knowpod app is reading this recording. Try again in a moment.";
+    if (live_recording_id() == id) return "The live transcript is still being finished. Try again in a moment.";
+    return String();
+}
+
+// Asks, then deletes the recording; `after` runs once it is gone.
+static void confirm_delete(const RecordingInfo &info, std::function<void()> after = nullptr)
+{
+    String id = info.id;
+    String body = recording_display_title(info, COMPACT_DATES) + "\n\n";
+    body += info.upload == "done" ? "Delete this recording from the device? The uploaded copy stays in knowpod."
+                                  : "Delete this recording? It has not been uploaded yet and will be lost.";
+    ui_push(make_confirm("Delete recording?", body, [=] {
+        String blocker = delete_blocker(id);
+        if (!blocker.isEmpty()) {
+            ui_push(make_message("Busy", blocker));
+            return;
+        }
+        recording_delete(id);
+        if (after) after();
+        ui_dirty();
+    }));
+}
+
+// Deletes every recording that is safely in knowpod, after asking.
+static void confirm_delete_uploaded()
+{
+    int count = 0;
+    for (const RecordingInfo &r : recordings_list())
+        if (r.upload == "done") count++;
+    if (!count) {
+        ui_push(make_message("Nothing to delete", "No recording on the device has been uploaded yet."));
+        return;
+    }
+    String body = "Delete " + String(count) + (count == 1 ? " recording" : " recordings") +
+                  " from the device? The uploaded copies stay in knowpod. Recordings that are not "
+                  "uploaded yet are kept.";
+    ui_push(make_confirm("Delete uploaded?", body, [] {
+        show_progress("Deleting", "Deleting uploaded recordings...");
+        int deleted = 0, skipped = 0;
+        for (const RecordingInfo &r : recordings_list()) {
+            if (r.upload != "done") continue;
+            if (delete_blocker(r.id).isEmpty() && recording_delete(r.id)) deleted++;
+            else skipped++;
+        }
+        String body = "Deleted " + String(deleted) + (deleted == 1 ? " recording." : " recordings.");
+        if (skipped) body += "\n\n" + String(skipped) + " could not be deleted right now.";
+        ui_push(make_message("Deleted", body));
+    }));
+}
 
 // ============================================================
 // List
@@ -45,10 +108,18 @@ public:
     {
         bool handled;
         int i = list.on_touch(ev, handled);
-        if (i >= 0 && i < (int)ids.size()) ui_push(make_detail(ids[i]));
-        else if (handled) ui_dirty();
+        if (i >= 0 && i < (int)ids.size()) {
+            if (ev.gesture == TOUCH_LONG) open_actions(ids[i]);
+            else ui_push(make_detail(ids[i]));
+        } else if (handled) {
+            ui_dirty();
+        }
         return handled;
     }
+
+#ifdef HAS_TOUCH
+    const char *hint() override { return "Tap: open · Hold: delete · Swipe right: back"; }
+#endif
 
     void tick() override
     {
@@ -63,6 +134,18 @@ private:
     std::vector<String> ids;
     uint32_t generation = 0;
     uint32_t last_refresh = 0;
+
+    void open_actions(const String &id)
+    {
+        RecordingInfo info;
+        if (!recording_info(id, info)) return;
+        std::vector<String> options = {"Delete", "Delete all uploaded", "Open"};
+        ui_push(make_menu(recording_display_title(info, COMPACT_DATES), options, 0, [=](int choice) {
+            if (choice == 0) confirm_delete(info);
+            else if (choice == 1) confirm_delete_uploaded();
+            else ui_push(make_detail(info.id));
+        }));
+    }
 
     void reload_if_changed()
     {
@@ -144,7 +227,7 @@ public:
 #ifdef HAS_ROCKER
     const char *hint() override { return "Rocker: scroll · Press: menu · BOOT: back"; }
 #elif defined(HAS_TOUCH)
-    const char *hint() override { return "Swipe up/down: scroll · Tap: actions"; }
+    const char *hint() override { return "Swipe up/down: scroll · Tap: play, delete"; }
 #else
     const char *hint() override { return "BOOT: scroll · PWR: menu"; }
 #endif
@@ -238,7 +321,7 @@ void DetailScreen::open_actions()
     options.push_back("Delete");
 
     String rec_id = id;
-    bool uploaded = info.upload == "done";
+    RecordingInfo rec_info = info;
     ui_push(make_menu("Recording", options, 0, [=](int choice) {
         String option = options[choice];
         if (option == "Play audio") {
@@ -252,16 +335,7 @@ void DetailScreen::open_actions()
             worker_retry(rec_id);
             ui_push(make_message("Queued", "The upload will be retried."));
         } else if (option == "Delete") {
-            String body = uploaded ? "Delete this recording from the device? The uploaded copy stays in knowpod."
-                                   : "Delete this recording? It has not been uploaded yet.";
-            ui_push(make_confirm("Delete?", body, [=] {
-                if (worker_current_id() == rec_id) {
-                    ui_push(make_message("Busy", "This recording is being uploaded. Try again in a moment."));
-                    return;
-                }
-                recording_delete(rec_id);
-                ui_pop();  // the detail screen
-            }));
+            confirm_delete(rec_info, [] { ui_pop(); });  // the detail screen
         }
     }));
 }
