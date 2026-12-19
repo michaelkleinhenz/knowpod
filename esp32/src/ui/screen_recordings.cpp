@@ -94,7 +94,8 @@ Screen *make_recordings()
 
 class DetailScreen : public Screen {
 public:
-    explicit DetailScreen(const String &id) : id(id) {}
+    // Some room between the title and the first section
+    explicit DetailScreen(const String &id) : id(id) { view.top = CONTENT_TOP + CONTENT_GAP; }
 
     void draw() override
     {
@@ -171,47 +172,42 @@ private:
         JsonDocument meta;
         recording_load_meta(id, meta);
         view.clear();
-        view.add("Recorded", FONT_SMALL);
-        view.add(recording_display_date(info.created_unix));
-        view.add("Duration", FONT_SMALL);
-        view.add(format_duration(info.duration_s));
-        if (!info.error.isEmpty()) {
-            view.add("Error", FONT_SMALL);
-            view.add(info.error);
-        }
+        view.add_header("Recording");
+        view.add_field("Recorded", recording_display_date(info.created_unix));
+        view.add_field("Duration", format_duration(info.duration_s));
+        if (!info.error.isEmpty()) view.add_field("Error", info.error);
         JsonArrayConst hl = meta["highlights"];
         if (hl.size()) {
-            view.add("Highlights", FONT_SMALL);
             String times;
             for (size_t i = 0; i < hl.size(); i++) times += (i ? ", " : "") + format_duration(hl[i] | 0.0f);
-            view.add(times);
+            view.add_field("Highlights", times);
         }
-        if ((meta["dropped_s"] | 0.0f) > 0) {
-            view.add("Lost audio", FONT_SMALL);
-            view.add(String(meta["dropped_s"] | 0.0f, 1) + " s (SD card too slow)");
-        }
+        if ((meta["dropped_s"] | 0.0f) > 0)
+            view.add_field("Lost audio", String(meta["dropped_s"] | 0.0f, 1) + " s (SD card too slow)");
         if (meta["recovered"] | false) view.add("Recovered after a power loss.", FONT_SMALL);
 
         String live = meta["live"] | "";
-        if (live == "complete") {
-            view.add("Live transcript", FONT_SMALL);
-            view.add("Complete: the note uses it, no new transcription.");
-        } else if (live == "partial") {
-            view.add("Live transcript", FONT_SMALL);
-            view.add("Incomplete: the upload is transcribed as usual.");
-        }
         File sf = recordings_fs().open(recording_path(id, "summary.md"), FILE_READ);
-        if (sf) {
-            String md = sf.readString();
-            sf.close();
-            view.add("Live summary", FONT_SMALL);
-            view.add_markdown(md);
+        if (sf || !live.isEmpty()) {
+            view.add_header("Live summary");
+            if (live == "complete") view.add("Transcript complete: the note uses it, no new transcription.", FONT_SMALL);
+            else if (live == "partial") view.add("Transcript incomplete: the upload is transcribed as usual.", FONT_SMALL);
+            if (sf) {
+                String md = sf.readString();
+                sf.close();
+                if (!live.isEmpty()) view.add_space(12);
+                view.add_markdown(md);
+            }
         }
 
-        view.add("Upload", FONT_SMALL);
+        view.add_header("Upload");
         Transfer transfer = current_transfer();
         if (info.upload == "done") view.add("Uploaded. Transcript and summary are in knowpod.");
-        else if (info.upload == "failed") view.add("Failed: " + info.upload_error + "\n\nUse the menu to retry.");
+        else if (info.upload == "failed") {
+            view.add("Failed: " + info.upload_error);
+            view.add_space(12);
+            view.add("Use the menu to retry.");
+        }
         else if (!config_backend_enabled()) view.add("Add the backend token to config.json to upload.");
         else if (transfer.percent >= 0 && transfer.id == id) {
             shown_progress = transfer.percent;
@@ -220,9 +216,8 @@ private:
         else if (worker_current_id() == id) view.add(worker_status());
         else if (info.upload == "uploading") view.add("Uploading: " + String(info.upload_percent) + "%");
         else view.add("Waiting for Wi-Fi or other recordings.");
-
-        view.add("Folder", FONT_SMALL);
-        view.add(recording_dir(id));
+        view.add_space(12);
+        view.add_field("Folder", recording_dir(id));
         view.set_page(page);
     }
 

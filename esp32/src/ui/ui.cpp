@@ -439,30 +439,108 @@ bool ListView::on_button(const ButtonEvent &ev)
     return false;
 }
 
+// ---- Section header ----
+
+#if SCREEN_H >= 400
+#define SECTION_H        34   // label, hairline and the room below it
+#define SECTION_GAP      26   // above a header that follows other text
+#define FIELD_GAP        10   // below a field's value
+#define HEADING_GAP      10   // above a heading in markdown
+#define PARAGRAPH_GAP    10   // for a blank line in markdown
+#else
+#define SECTION_H        16
+#define SECTION_GAP      8
+#define FIELD_GAP        4
+#define HEADING_GAP      4
+#define PARAGRAPH_GAP    4
+#endif
+
+int section_header_height()
+{
+    return SECTION_H;
+}
+
+int draw_section_header(int y, const String &label, const String &right)
+{
+    GFXcanvas1 &g = gfx();
+    String upper = label;
+    upper.toUpperCase();
+#if SCREEN_H >= 400
+    // Spaced-out capitals (drawn twice, a pixel apart, to make them bolder), a note on
+    // the right, a rule below
+    int base = y + 18;
+    int x = MARGIN;
+    for (size_t i = 0; i < upper.length(); i++) {
+        char ch[2] = {upper[i], 0};
+        draw_text(x + 1, base, ch, FONT_SMALL);
+        x = draw_text(x, base, ch, FONT_SMALL) + 4;
+    }
+    int line_y = y + 25;
+#else
+    int base = y + 9;
+    int x = draw_text(MARGIN, base, upper.c_str(), FONT_SMALL);
+    int line_y = y + 12;
+#endif
+    if (!right.isEmpty()) {
+        String r = fit_text(right, FONT_SMALL, SCREEN_W - MARGIN - x - 16);
+        draw_text(SCREEN_W - MARGIN - text_width(r.c_str(), FONT_SMALL), base, r.c_str(), FONT_SMALL);
+    }
+    g.drawFastHLine(MARGIN, line_y, SCREEN_W - 2 * MARGIN, INK);
+#if SCREEN_H >= 400
+    g.drawFastHLine(MARGIN, line_y + 1, SCREEN_W - 2 * MARGIN, INK);
+#endif
+    return SECTION_H;
+}
+
 // ---- TextView ----
 
 void TextView::clear()
 {
     text = "";
-    starts.clear();
-    fonts.clear();
+    entries.clear();
     paginated = false;
     current = 0;
 }
 
+void TextView::push(Kind kind, const String &line, Font font, int space)
+{
+    entries.push_back({(uint32_t)text.length(), (uint8_t)kind, (uint8_t)font, (uint8_t)constrain(space, 0, 255)});
+    text += line;
+    text += '\n';
+    paginated = false;
+}
+
 void TextView::add(const String &para, Font font)
 {
-    for (const String &line : wrap_text(para, font, SCREEN_W - 2 * MARGIN)) {
-        starts.push_back(text.length());
-        fonts.push_back(font);
-        text += line;
-        text += '\n';
+    for (const String &line : wrap_text(para, font, SCREEN_W - 2 * MARGIN)) push(LINE, line, font);
+}
+
+void TextView::add_header(const String &label, const String &right)
+{
+    if (!entries.empty()) add_space(SECTION_GAP);
+    push(HEADER, label + '\t' + right);
+}
+
+void TextView::add_field(const String &label, const String &value)
+{
+    add(label, FONT_SMALL);
+    add(value);
+    add_space(FIELD_GAP);
+}
+
+void TextView::add_space(int px)
+{
+    // Spaces don't add up: the larger one wins
+    if (!entries.empty() && entries.back().kind == SPACE) {
+        entries.back().space = max<int>(entries.back().space, px);
+        return;
     }
-    paginated = false;
+    push(SPACE, String(), FONT_BODY, px);
 }
 
 void TextView::add_markdown(const String &md)
 {
+    bool first = true;
     int pos = 0;
     while (pos <= (int)md.length()) {
         int nl = md.indexOf('\n', pos);
@@ -471,11 +549,17 @@ void TextView::add_markdown(const String &md)
         line.trim();
         line.replace("**", "");
 
+        // A blank line is a small gap, not a whole empty line
+        if (line.isEmpty()) {
+            if (!first) add_space(PARAGRAPH_GAP);
+            continue;
+        }
         Font font = FONT_BODY;
         if (line.startsWith("#")) {
             while (line.startsWith("#")) line.remove(0, 1);
             line.trim();
             font = FONT_BOLD;
+            if (!first) add_space(HEADING_GAP);
         } else if (line.startsWith("- [ ] ")) {
             line = "[ ] " + line.substring(6);
         } else if (line.startsWith("- ") || line.startsWith("* ")) {
@@ -484,12 +568,20 @@ void TextView::add_markdown(const String &md)
         if (line.startsWith("_") && line.endsWith("_") && line.length() > 1)
             line = line.substring(1, line.length() - 1);
         add(line, font);
+        first = false;
     }
-    while (!starts.empty() && text.length() - starts.back() <= 1) {
-        text.remove(starts.back());
-        starts.pop_back();
-        fonts.pop_back();
+    // No gap left over at the end
+    while (!entries.empty() && entries.back().kind == SPACE) {
+        text.remove(entries.back().start);
+        entries.pop_back();
     }
+}
+
+int TextView::height(const Entry &e) const
+{
+    if (e.kind == SPACE) return e.space;
+    if (e.kind == HEADER) return SECTION_H;
+    return line_height((Font)e.font);
 }
 
 void TextView::paginate()
@@ -497,13 +589,19 @@ void TextView::paginate()
     page_starts.clear();
     page_starts.push_back(0);
     int y = top;
-    for (size_t i = 0; i < starts.size(); i++) {
-        int lh = line_height((Font)fonts[i]);
-        if (y + lh > bottom && y > top) {
+    for (size_t i = 0; i < entries.size(); i++) {
+        const Entry &e = entries[i];
+        int h = height(e);
+        // A header or heading needs at least one line of its section below it on the same page
+        if (e.kind == HEADER || (e.kind == LINE && e.font == FONT_BOLD)) h += line_height(FONT_BODY);
+        if (y + h > bottom && y > top) {
+            // A page never starts with a gap
+            while (i < entries.size() && entries[i].kind == SPACE) i++;
+            if (i >= entries.size()) break;
             page_starts.push_back(i);
             y = top;
         }
-        y += lh;
+        y += height(entries[i]);
     }
     paginated = true;
     current = constrain(current, 0, (int)page_starts.size() - 1);
@@ -524,14 +622,20 @@ void TextView::draw()
 {
     if (!paginated) paginate();
     size_t first = page_starts[current];
-    size_t last = current + 1 < (int)page_starts.size() ? page_starts[current + 1] : starts.size();
+    size_t last = current + 1 < (int)page_starts.size() ? page_starts[current + 1] : entries.size();
     int y = top;
     for (size_t i = first; i < last; i++) {
-        Font font = (Font)fonts[i];
-        size_t end = text.indexOf('\n', starts[i]);
-        String line = text.substring(starts[i], end);
-        draw_text(MARGIN, y + font_ascent(font), line.c_str(), font);
-        y += line_height(font);
+        const Entry &e = entries[i];
+        if (e.kind == LINE) {
+            Font font = (Font)e.font;
+            int end = text.indexOf('\n', e.start);
+            draw_text(MARGIN, y + font_ascent(font), text.substring(e.start, end).c_str(), font);
+        } else if (e.kind == HEADER) {
+            int end = text.indexOf('\n', e.start);
+            int tab = text.indexOf('\t', e.start);
+            draw_section_header(y, text.substring(e.start, tab), text.substring(tab + 1, end));
+        }
+        y += height(e);
     }
 }
 

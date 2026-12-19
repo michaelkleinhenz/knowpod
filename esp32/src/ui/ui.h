@@ -18,6 +18,7 @@
 #define CONTENT_TOP     120
 #define HINT_Y          (SCREEN_H - 18)
 #define CONTENT_BOTTOM  (HINT_Y - 34)
+#define CONTENT_GAP     14   // below the title, before a section header
 #else
 // 1.54" (200 × 200)
 #define MARGIN          8
@@ -26,6 +27,7 @@
 #define CONTENT_TOP     60
 #define HINT_Y          (SCREEN_H - 6)
 #define CONTENT_BOTTOM  (HINT_Y - 18)
+#define CONTENT_GAP     4
 #endif
 
 class Screen {
@@ -101,6 +103,8 @@ public:
     int rows_per_page() const;
 };
 
+// Pages of text. Sections start with a header (a spaced-out label above a hairline, with
+// room above it); a field is a small label with its value below.
 class TextView {
 public:
     int top = CONTENT_TOP;
@@ -109,6 +113,9 @@ public:
     void clear();
     void add(const String &text, Font font = FONT_BODY);
     void add_markdown(const String &md);
+    void add_header(const String &label, const String &right = String());
+    void add_field(const String &label, const String &value);
+    void add_space(int px);
     void draw();
     bool on_button(const ButtonEvent &ev);
     int page() const { return current; }
@@ -116,11 +123,23 @@ public:
     void set_page(int p);
 
 private:
+    enum Kind : uint8_t { LINE, HEADER, SPACE };
+    struct Entry {
+        uint32_t start;   // into text (LINE: the line; HEADER: label, tab, right note)
+        uint8_t kind;
+        uint8_t font;
+        uint8_t space;    // SPACE: its height
+    };
     String text;
-    std::vector<uint32_t> starts;
-    std::vector<uint8_t> fonts;
+    std::vector<Entry> entries;
     std::vector<uint32_t> page_starts;
     bool paginated = false;
     int current = 0;
     void paginate();
+    int height(const Entry &e) const;
+    void push(Kind kind, const String &line, Font font = FONT_BODY, int space = 0);
 };
+
+// A section header across the content width at y (its top); returns its height.
+int draw_section_header(int y, const String &label, const String &right = String());
+int section_header_height();
