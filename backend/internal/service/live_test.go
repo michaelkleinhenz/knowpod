@@ -24,9 +24,11 @@ type fakeRealtime struct {
 	phrase []string
 	sent   int
 	closed bool
+	lang   string
 }
 
-func (f *fakeRealtime) OpenRealtime(context.Context, string, string) (elevenlabs.RealtimeSession, error) {
+func (f *fakeRealtime) OpenRealtime(_ context.Context, _ string, language string) (elevenlabs.RealtimeSession, error) {
+	f.lang = language
 	f.events = make(chan elevenlabs.RealtimeEvent, 100)
 	return f, nil
 }
@@ -66,6 +68,12 @@ type fakeSummarizer struct {
 }
 
 func (f *fakeSummarizer) LiveTranscriptionKey(context.Context) string { return "xi-key" }
+func (f *fakeSummarizer) LiveLanguage(_ context.Context, ownerID string) string {
+	if ownerID == dev1.OwnerID {
+		return "de"
+	}
+	return ""
+}
 func (f *fakeSummarizer) LiveSummaryEvery(context.Context) (time.Duration, bool) {
 	if f.never {
 		return 0, false
@@ -127,6 +135,9 @@ func TestLiveSessionTranscribesAndSummarizes(t *testing.T) {
 	}
 	if last.Type != "done" {
 		t.Fatalf("last event = %+v", last)
+	}
+	if speech.lang != "de" {
+		t.Fatalf("realtime language = %q, want the account's", speech.lang)
 	}
 
 	live, err := repo.Get(context.Background(), dev1.ID, "rec-1")

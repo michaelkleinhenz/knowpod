@@ -128,6 +128,22 @@ func liveSummaryInput(prev *recording.Summary, transcript string, summarized int
 	return user.String()
 }
 
+// LiveLanguage returns the owner's account language ("en", "de") for live transcripts, the
+// language their transcripts are written in, or "" (detect it) when they chose none.
+func (s *AIService) LiveLanguage(ctx context.Context, ownerID string) string {
+	if s.Users == nil || ownerID == "" {
+		return ""
+	}
+	u, err := s.Users.Get(ctx, ownerID)
+	if err != nil {
+		return ""
+	}
+	if _, ok := accountLanguages[u.Language]; !ok {
+		return ""
+	}
+	return u.Language
+}
+
 // LiveTranscriptionKey returns the ElevenLabs API key live transcripts are made with, or ""
 // when live transcripts aren't available: they need ElevenLabs, and the transcription stage
 // must be able to run for the recording to take the live transcript.

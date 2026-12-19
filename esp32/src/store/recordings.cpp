@@ -192,9 +192,9 @@ String format_duration(float seconds)
     return buf;
 }
 
-String format_capacity(uint64_t free_bytes)
+String format_capacity(uint64_t free_bytes, bool time_only)
 {
-    if (!free_bytes) return "SD card full";
+    if (!free_bytes) return T("SD card full");
     char space[16], time[16];
     double gb = free_bytes / 1e9;
     if (gb >= 10) snprintf(space, sizeof(space), "%.0f GB", gb);
@@ -204,7 +204,14 @@ String format_capacity(uint64_t free_bytes)
     if (minutes < 60) snprintf(time, sizeof(time), "%u min", minutes);
     else if (minutes < 600) snprintf(time, sizeof(time), "%u:%02u h", minutes / 60, minutes % 60);
     else snprintf(time, sizeof(time), "%u h", minutes / 60);
+    if (time_only) return time;
     return String(space) + " · " + time;
+}
+
+String capacity_left(uint64_t free_bytes, bool time_only)
+{
+    if (!free_bytes) return T("SD card full");
+    return TF("%1 left", format_capacity(free_bytes, time_only));
 }
 
 String recording_display_date(uint32_t unix_time, bool compact)

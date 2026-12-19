@@ -51,6 +51,63 @@ static const uint8_t *font_data(Font font)
 #endif
 }
 
+#if defined(BOARD_STICKY_397)
+#define FONT_LAST_CHAR  0xFF    // Latin-1
+#else
+#define FONT_LAST_CHAR  0x17F   // Latin Extended-A
+#endif
+
+// Characters the fonts have no glyph for are drawn as nothing and take no room, so text
+// in another script came out blank. Typographic punctuation (from transcripts and AI
+// summaries) is replaced by its plain form, anything else by "?".
+static const char *fallback(uint32_t cp)
+{
+    switch (cp) {
+    case 0x2018: case 0x2019: case 0x201A: case 0x201B: case 0x2032: case 0x2039: case 0x203A:
+        return "'";
+    case 0x201C: case 0x201D: case 0x201E: case 0x201F: case 0x2033:
+        return "\"";
+    case 0x2010: case 0x2011: case 0x2012: case 0x2013: case 0x2014: case 0x2015: case 0x2212:
+        return "-";
+    case 0x2026: return "...";
+    case 0x2022: case 0x2023: case 0x2043: case 0x22C5: return "\u00B7";
+    case 0x20AC: return "EUR";
+    case 0x2122: return "TM";
+    case 0x2192: return "->";
+    case 0x2190: return "<-";
+    case 0x2002: case 0x2003: case 0x2009: case 0x200A: case 0x202F: return " ";
+    case 0x200B: case 0x200C: case 0x200D: case 0xFEFF: case 0xFE0F: return "";
+    }
+    return "?";
+}
+
+// `text` with the characters the font lacks replaced; `text` itself (no copy) when it
+// has none, which is the usual case
+static const char *printable(const char *text, String &buf)
+{
+    const uint8_t *p = (const uint8_t *)text;
+    while (*p && *p <= 0xC0 + (FONT_LAST_CHAR >> 6)) p++;  // ASCII, or 2 bytes up to FONT_LAST_CHAR
+    if (!*p) return text;
+    buf = "";
+    buf.reserve(strlen(text) + 8);
+    for (p = (const uint8_t *)text; *p;) {
+        uint8_t b = *p;
+        int n = b < 0x80 ? 1 : b < 0xE0 ? 2 : b < 0xF0 ? 3 : 4;
+        uint32_t cp = n == 1 ? b : n == 2 ? b & 0x1F : n == 3 ? b & 0x0F : b & 0x07;
+        int i = 1;
+        for (; i < n && (p[i] & 0xC0) == 0x80; i++) cp = (cp << 6) | (p[i] & 0x3F);
+        if (i < n || (b >= 0x80 && b < 0xC0)) {  // broken sequence
+            buf += '?';
+            p += max(1, i);
+            continue;
+        }
+        if (cp <= FONT_LAST_CHAR) buf.concat((const char *)p, n);
+        else buf += fallback(cp);
+        p += n;
+    }
+    return buf.c_str();
+}
+
 void display_begin()
 {
     if (canvas) return;
@@ -95,7 +152,8 @@ int draw_text(int x, int y, const char *text, Font font, uint16_t color)
     u8g2.setFontMode(1);  // transparent; setFont() silently turns this off
     u8g2.setForegroundColor(color);
     u8g2.setBackgroundColor(color == INK ? PAPER : INK);
-    return x + u8g2.drawUTF8(x, y, text);
+    String buf;
+    return x + u8g2.drawUTF8(x, y, printable(text, buf));
 }
 
 void draw_text_centered(int y, const char *text, Font font, uint16_t color)
@@ -106,7 +164,8 @@ void draw_text_centered(int y, const char *text, Font font, uint16_t color)
 int text_width(const char *text, Font font)
 {
     u8g2.setFont(font_data(font));
-    return u8g2.getUTF8Width(text);
+    String buf;
+    return u8g2.getUTF8Width(printable(text, buf));
 }
 
 int font_ascent(Font font)

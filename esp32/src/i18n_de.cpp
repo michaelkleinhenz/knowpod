@@ -126,6 +126,7 @@ extern const Translation TRANSLATIONS_DE[] = {
     {"Saved", "Gespeichert"},
     {"Recording stopped", "Aufnahme beendet"},
     {"SD card is full.", "Die SD-Karte ist voll."},
+    {"SD card full", "SD-Karte voll"},
     {"Cannot create %1", "%1 kann nicht angelegt werden"},
     {"Cannot start recording.", "Die Aufnahme kann nicht starten."},
     {"Recording stopped: SD card full or write error.", "Aufnahme beendet: SD-Karte voll oder Schreibfehler."},
