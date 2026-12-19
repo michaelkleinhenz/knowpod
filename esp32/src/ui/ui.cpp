@@ -312,7 +312,7 @@ void ListView::draw()
 
     for (int i = first; i < (int)items.size() && i < first + rows; i++) {
         int y = top + (i - first) * row_h;
-        bool sel = i == selected;
+        bool sel = is_highlighted(i);
         uint16_t fg = sel ? PAPER : INK;
 #ifdef LIGHT_UI
         // Open rows with hairline separators; the selected one is a soft filled card
@@ -320,7 +320,7 @@ void ListView::draw()
         corner = 18;
         if (sel) g.fillRoundRect(MARGIN - pad_x, y + pad_y, SCREEN_W - 2 * MARGIN + 2 * pad_x,
                                  row_h - 2 * pad_y, corner, INK);
-        else if (i + 1 < first + rows && i + 1 < (int)items.size() && i + 1 != selected)
+        else if (i + 1 < first + rows && i + 1 < (int)items.size() && !is_highlighted(i + 1))
             g.drawFastHLine(MARGIN + 6, y + row_h - 1, SCREEN_W - 2 * MARGIN - 12, INK);
 #else
         Font tf = FONT_BOLD;
@@ -426,6 +426,7 @@ int ListView::on_touch(const TouchEvent &ev, bool &handled)
     int i = hit(ev.x, ev.y);
     if (i < 0) return -1;
     selected = i;
+    highlight = false;
     handled = true;
     return i;
 }
@@ -434,6 +435,11 @@ bool ListView::on_button(const ButtonEvent &ev)
 {
     if (items.empty()) return false;
     int n = items.size();
+    // The first button press only shows where the selection is
+    if (!highlight && (ev.id == BTN_UP || ev.id == BTN_DOWN || (ev.id == BTN_OK && ev.action == BTN_CLICK))) {
+        highlight = true;
+        return true;
+    }
     if (ev.id == BTN_UP)   { selected = (selected + n - 1) % n; return true; }
     if (ev.id == BTN_DOWN) { selected = (selected + 1) % n; return true; }
     return false;

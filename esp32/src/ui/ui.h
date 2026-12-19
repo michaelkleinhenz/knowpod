@@ -89,11 +89,19 @@ public:
     };
     std::vector<Item> items;
     int selected = 0;
+#ifdef HAS_TOUCH
+    // Touch boards show the selection only while choosing with the buttons, so a
+    // tapped item doesn't stay black after coming back to the list.
+    bool highlight = false;
+#else
+    bool highlight = true;
+#endif
     int top = CONTENT_TOP;
     int bottom = CONTENT_BOTTOM;
     String empty_text = "Nothing here yet.";
 
     void draw();
+    bool is_highlighted(int i) const { return highlight && i == selected; }
     bool on_button(const ButtonEvent &ev);
     // The item at a screen position, or -1.
     int hit(int x, int y) const;
