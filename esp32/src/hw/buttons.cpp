@@ -35,7 +35,7 @@ static GpioButton gpio_buttons[] = {
 #elif defined(HAS_3KEYS)
     {BTN_UP,   PIN_KEY_UP,   true,  false, false},
     {BTN_DOWN, PIN_KEY_DOWN, true,  false, false},
-    {BTN_OK,   PIN_KEY_OK,   false, false, true},   // click, hold (record), long hold (power)
+    {BTN_OK,   PIN_KEY_OK,   false, false, true},   // click/hold: sleep, long hold: power off
 #else
     {BTN_BOOT, PIN_KEY_BOOT, false, false, false},
     {BTN_PWR,  PIN_KEY_PWR,  false, false, true},   // long hold powers off

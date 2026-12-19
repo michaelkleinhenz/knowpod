@@ -232,7 +232,7 @@ public:
 #ifdef HAS_ROCKER
     const char *hint() override { return "Press: confirm · BOOT: cancel"; }
 #elif defined(HAS_TOUCH)
-    const char *hint() override { return "AI button: yes · Swipe right: cancel"; }
+    const char *hint() override { return "Tap Yes to confirm · Swipe right: cancel"; }
 #else
     const char *hint() override { return "PWR: yes · Hold BOOT: no"; }
 #endif
@@ -501,7 +501,7 @@ public:
     }
 
     void on_back() override {}
-    const char *hint() override { return "Hold the AI button to record anytime"; }
+    const char *hint() override { return "AI button: sleep"; }
 
 private:
     int selected = 0;
@@ -568,7 +568,7 @@ public:
 #ifdef HAS_ROCKER
     const char *hint() override { return "Press PWR or rocker to wake"; }
 #elif defined(HAS_3KEYS)
-    const char *hint() override { return "Press a button to wake"; }
+    const char *hint() override { return "Press the AI button to wake"; }
 #else
     const char *hint() override { return "Press PWR to wake"; }
 #endif

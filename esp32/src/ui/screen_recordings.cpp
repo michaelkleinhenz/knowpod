@@ -20,7 +20,7 @@ public:
 #ifdef HAS_ROCKER
     RecordingsScreen() { list.empty_text = "No recordings yet. Hold BOOT to record."; }
 #elif defined(HAS_3KEYS)
-    RecordingsScreen() { list.empty_text = "No recordings yet. Hold the AI button to record."; }
+    RecordingsScreen() { list.empty_text = "No recordings yet. Tap Record on the home screen."; }
 #else
     RecordingsScreen() { list.empty_text = "No recordings yet. Choose Record on the home screen."; }
 #endif
