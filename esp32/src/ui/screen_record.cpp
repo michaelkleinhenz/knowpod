@@ -22,7 +22,8 @@
 #define HAS_BUTTONS_ROW   0
 #endif
 
-// Which live sections are shown; Up/Down (or a swipe) cycle through them
+// Which live sections are shown; Up/Down (or a swipe) cycle through them, and scroll
+// the summary when it is shown alone
 enum LiveLayout { SHOW_BOTH, SHOW_SUMMARY, SHOW_TRANSCRIPT };
 
 // One rendered line of the summary
@@ -115,8 +116,14 @@ public:
     {
 #if SCREEN_H >= 400
         if (!live) return;
-        if (ev.id == BTN_UP)   { layout = (LiveLayout)((layout + 2) % 3); ui_dirty(); }
-        if (ev.id == BTN_DOWN) { layout = (LiveLayout)((layout + 1) % 3); ui_dirty(); }
+        if (ev.action != BTN_CLICK && ev.action != BTN_REPEAT) return;
+        if (ev.id != BTN_UP && ev.id != BTN_DOWN) return;
+        // The full-screen summary scrolls; past its top or end the view switches
+        if (layout == SHOW_SUMMARY && scroll_summary(ev.id == BTN_DOWN)) { ui_dirty(); return; }
+        if (ev.action == BTN_REPEAT) return;   // holding a key scrolls, but doesn't flip views
+        if (ev.id == BTN_UP)   set_layout((LiveLayout)((layout + 2) % 3));
+        if (ev.id == BTN_DOWN) set_layout((LiveLayout)((layout + 1) % 3));
+        ui_dirty();
 #endif
     }
     void on_back() override {}
@@ -129,8 +136,8 @@ public:
             if (highlight_rect().contains(ev.x, ev.y)) { session_highlight(); ui_dirty(); return true; }
             if (live && ev.y > STRIP_TOP + STRIP_H) {
                 // Tap a section to show only it; tap again for both
-                if (layout != SHOW_BOTH) layout = SHOW_BOTH;
-                else layout = ev.y < split_y() ? SHOW_TRANSCRIPT : SHOW_SUMMARY;
+                if (layout != SHOW_BOTH) set_layout(SHOW_BOTH);
+                else set_layout(ev.y < split_y() ? SHOW_TRANSCRIPT : SHOW_SUMMARY);
                 ui_dirty();
             }
         } else if (live && ev.gesture == TOUCH_SWIPE_UP) {
@@ -166,7 +173,11 @@ public:
 #ifdef HAS_ROCKER
     const char *hint() override { return live ? "BOOT: stop · Press: highlight · Rocker: view" : "BOOT: stop · Rocker press: highlight"; }
 #elif defined(HAS_3KEYS)
-    const char *hint() override { return live ? "Up/Down: switch view · AI button: stop" : "AI button: stop"; }
+    const char *hint() override
+    {
+        if (!live) return "AI button: stop";
+        return layout == SHOW_SUMMARY ? "Up/Down: scroll · AI button: stop" : "Up/Down: switch view · AI button: stop";
+    }
 #else
     const char *hint() override { return "BOOT: stop · PWR: highlight"; }
 #endif
@@ -189,6 +200,13 @@ private:
     bool jump_shown = false;        // the view shows an earlier change instead of the end
     bool jump_done = false;         // that was shown; now the end, with its changes marked
     bool end_changed = false;       // the last change also touched lines at the end
+    int scroll_first = -1;          // full-screen summary scrolled by hand: its first row; -1 follows the end
+    int shown_first = 0;            // the first summary row last drawn
+    int shown_next = 0;             // the first summary row that didn't fit below it
+
+    void set_layout(LiveLayout l) { layout = l; scroll_first = -1; }
+    int summary_end_first(int avail) const;
+    bool scroll_summary(bool down);
 
     void update_summary(const LiveView &v);
 
@@ -447,6 +465,40 @@ void RecordingScreen::update_summary(const LiveView &v)
     if (!focus_until) focus_until = 1;
 }
 
+// The first row of a view of the given height that ends with the last row
+int RecordingScreen::summary_end_first(int avail) const
+{
+    int first = (int)rows.size();
+    for (int h = 0; first > 0 && h + rows[first - 1].h <= avail; first--) h += rows[first - 1].h;
+    return first;
+}
+
+// Scroll the full-screen summary by a page (keeping one line of overlap). Returns false
+// when it is already at that edge, so the caller can switch views instead.
+bool RecordingScreen::scroll_summary(bool down)
+{
+    int n = (int)rows.size();
+    if (!n) return false;
+    int avail = sections_bottom() - (sections_top() + 36);
+    int end_first = summary_end_first(avail);
+    int first = min(shown_first, end_first);
+    if (down) {
+        if (first >= end_first) return false;           // already showing the end
+        int next = max(first + 1, shown_next - 1);
+        while (next < end_first && rows[next].text.isEmpty()) next++;
+        scroll_first = next >= end_first ? -1 : next;   // at the end it follows new text again
+    } else {
+        if (first <= 0) return false;
+        int prev = first + 1 < n ? first + 1 : first;   // the top row stays in view, at the bottom
+        for (int h = 0; prev > 0 && h + rows[prev - 1].h <= avail; prev--) h += rows[prev - 1].h;
+        if (prev >= first) prev = first - 1;
+        while (prev > 0 && rows[prev].text.isEmpty()) prev--;
+        scroll_first = max(0, prev);
+    }
+    shown_first = scroll_first < 0 ? end_first : scroll_first;
+    return true;
+}
+
 // The running summary. Like the transcript it shows its newest end, so it can be watched
 // while it is written; when an update changed something further up, the view jumps there
 // for a few seconds. Changed lines are marked with a bar in the margin meanwhile.
@@ -458,9 +510,7 @@ void RecordingScreen::draw_summary(int top, int bottom, const LiveView &v)
     int n = (int)rows.size();
     int avail = bottom - y0;
 
-    // The first row of the view that ends with the last row
-    int end_first = n;
-    for (int h = 0; end_first > 0 && h + rows[end_first - 1].h <= avail; end_first--) h += rows[end_first - 1].h;
+    int end_first = summary_end_first(avail);
     bool focused = focus_until && changed_first >= 0;
     int first = end_first;
     bool jumped = false;
@@ -473,6 +523,14 @@ void RecordingScreen::draw_summary(int top, int bottom, const LiveView &v)
         first = min(first, end_first);
         jumped = first < end_first;
     }
+    bool held = layout == SHOW_SUMMARY && scroll_first >= 0;
+    if (held) {
+        // Scrolled by hand: stay there, new text doesn't move the view (changes are still marked)
+        scroll_first = min(scroll_first, end_first);
+        first = scroll_first;
+        jumped = false;
+        if (first >= end_first) { scroll_first = -1; held = false; }
+    }
     jump_shown = jumped;
 
     String note;
@@ -480,6 +538,7 @@ void RecordingScreen::draw_summary(int top, int bottom, const LiveView &v)
         uint32_t ago = shown_s - summary_at_s;
         if (jumped) note = "revised further up";
         else note = ago < 10 ? String("just updated") : "updated " + format_duration(ago) + " ago";
+        if (held) note = "scrolled up, " + note;
     } else if (!v.summaries && v.state == LIVE_ON) {
         note = "not offered by the server";
     }
@@ -506,6 +565,8 @@ void RecordingScreen::draw_summary(int top, int bottom, const LiveView &v)
         if (r.text.length()) draw_text(MARGIN + r.indent, y + font_ascent(r.font), r.text.c_str(), r.font);
         y += r.h;
     }
+    shown_first = first;
+    shown_next = i;
     if (i < n)
         for (int x = SCREEN_W - MARGIN - 30; x < SCREEN_W - MARGIN; x += 6) g.fillCircle(x, bottom - 2, 1, INK);
 }
