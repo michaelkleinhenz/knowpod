@@ -28,7 +28,6 @@ static bool ssd2677 = false;
 static bool ssd2677_powered = false;  // high voltage left on after a refresh
 static bool awake = false;            // the controller is initialized (not in deep sleep)
 static int active_mode = -1;          // the refresh mode the controller is set up for
-static bool after_standby = false;    // SSD1677: analog and clock were switched off
 static uint8_t *on_screen = nullptr;  // what the panel shows: the base of a partial refresh
 static uint8_t *row_buf = nullptr;    // one row, converted for sending
 static int ambient_c = 25;            // for the SSD2677's temperature-dependent waveforms
@@ -185,30 +184,22 @@ static void ssd1677_write(uint8_t ram, const uint8_t *fb)
     end_transfer();
 }
 
-// Seeed's lifecycle: the controller is set up once per refresh mode (a reset when the mode
-// changes) and stays awake in between; after each refresh it goes to standby (analog supply
-// and clock off) and is resumed (0xC0) before the next one. A busy timeout sets it up anew.
+// Every refresh starts from a hardware reset and a fresh setup, then updates with Seeed's
+// values (partial 0xFC, full 0xF4) and leaves the controller in standby (analog supply and
+// clock off). Resuming from standby instead (0xC0, then 0xFF) left this panel's BUSY line
+// high until the timeout on real hardware, freezing the UI every other refresh.
 static void ssd1677_show(const uint8_t *fb, EpdRefresh mode)
 {
-    if (!awake || active_mode != mode || timed_out) {
-        timed_out = false;
-        ssd1677_init(mode);
-        active_mode = mode;
-        after_standby = false;
-    } else if (after_standby) {
-        // Resume from standby first (clock and analog supply on), as Seeed's driver does;
-        // updating straight from standby leaves the controller busy forever
-        reg(0x22, 0xC0);
-        command(0x20);
-        wait_ready(2000);
-    }
+    timed_out = false;
+    ssd1677_init(mode);
+    active_mode = mode;
     if (mode == EPD_REFRESH_PARTIAL) {
         ssd1677_write(0x26, on_screen);
         ssd1677_write(0x24, fb);
         const uint8_t ctrl[] = {0x00, 0x00};
         command(0x21);
         data(ctrl, sizeof(ctrl));
-        reg(0x22, after_standby ? 0xFF : 0xFC);
+        reg(0x22, 0xFC);
     } else {
         ssd1677_write(0x26, fb);
         ssd1677_write(0x24, fb);
@@ -216,11 +207,9 @@ static void ssd1677_show(const uint8_t *fb, EpdRefresh mode)
     }
     command(0x20);
     wait_ready(8000);
-    // Standby until the next refresh
-    reg(0x22, 0x03);
+    reg(0x22, 0x03);  // standby until the next refresh
     command(0x20);
     wait_ready(8000);
-    after_standby = true;
 }
 
 // ============================================================
