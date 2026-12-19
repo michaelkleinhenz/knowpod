@@ -705,6 +705,32 @@ curl -s -X POST -H "$ADMIN" $API/devices/<deviceId>/token
 curl -s -X DELETE -H "$ADMIN" $API/devices/<deviceId>
 ```
 
+## Recorder firmware updates
+
+The knowpod recorders (reTerminal Sticky, Waveshare ePaper 3.97″ and 1.54″) update their
+firmware over Wi-Fi from this server. Administrators upload it under **Admin → Firmware**:
+
+- **Upload firmware…** takes the `firmware.bin` of a build (`esp32/.pio/build/<board>/`), or
+  a release's `knowpod-<version>-<board>.bin` (merged image) or `…-ota.bin`. The firmware
+  names its board and version inside, so the form's **Recorder** and **Version** stay on
+  "From the file"; they are only needed for files built before updates existed. The server
+  keeps one image per board; a new upload replaces the old one.
+- **Delete** removes a board's image; its recorders are then offered nothing.
+
+Recorders signed in to the server ask for their board's firmware about once a day while
+their Wi-Fi is on anyway (after uploads), and under **Settings → Firmware update** on the
+device, which also shows the running version. When the server's version is newer, the
+device offers to install it: it downloads the image into its second app partition, checks
+its SHA-256, and restarts into it. Recordings stay on the SD card. It refuses below 20 %
+battery unless on USB power. An image that doesn't boot as a valid app leaves the old
+firmware running. The version is the repository's `VERSION` file at build time, so bump it
+for every firmware you hand out; the device never installs an older or the same version.
+
+From scripts: `curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" --data-binary @firmware.bin $API/admin/firmware`.
+
+Devices running a firmware from before updates existed don't check; flash the first release
+with update support over USB once.
+
 ## Monitoring
 
 - **`GET /healthz`** returns `200` when MongoDB answers and `503` otherwise. It doesn't

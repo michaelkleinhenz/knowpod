@@ -3,6 +3,7 @@
 #include <atomic>
 #include "net/ble.h"
 #include "net/live.h"
+#include "net/ota.h"
 #include "net/web.h"
 #include "net/wifi.h"
 #include "upload.h"
@@ -225,6 +226,7 @@ static void worker_task(void *)
         bool has_work = find_work(next, has_file);
         if (!has_work) {
             set_status("", "");
+            if (wifi_connected()) ota_check_if_due();  // while Wi-Fi is up anyway
             if (millis() - idle_since > WIFI_IDLE_OFF_MS) wifi_off();  // unless held by the web server
             // Nothing to upload; without Wi-Fi a paired app's "Copy" still finds the recorder
             ble_offer(wifi_connected() ? BLE_OFFER_NONE : BLE_OFFER_IDLE);

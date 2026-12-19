@@ -200,6 +200,8 @@ type SettingsRepository interface {
 	// InitWebPush stores the VAPID keys unless keys are stored already, and returns the
 	// stored ones.
 	InitWebPush(ctx context.Context, k *settings.WebPush) (*settings.WebPush, error)
+	Firmware(ctx context.Context) (*settings.Firmware, error)
+	SaveFirmware(ctx context.Context, s *settings.Firmware) error
 }
 
 // PushSubscriptionRepository persists the browsers that receive users' notifications. Save

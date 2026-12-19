@@ -19,6 +19,9 @@ const emailSettingsID = "email"
 // webPushSettingsID is the settings document holding the VAPID keys.
 const webPushSettingsID = "webpush"
 
+// firmwareSettingsID is the settings document listing the uploaded firmware images.
+const firmwareSettingsID = "firmware"
+
 // SettingsRepo is the MongoDB implementation of ports.SettingsRepository. Each settings
 // group is one document in the settings collection.
 type SettingsRepo struct{ c *mongo.Collection }
@@ -67,5 +70,22 @@ func (r *SettingsRepo) Email(ctx context.Context) (*settings.Email, error) {
 
 func (r *SettingsRepo) SaveEmail(ctx context.Context, s *settings.Email) error {
 	_, err := r.c.UpdateOne(ctx, bson.M{"_id": emailSettingsID}, bson.M{"$set": s}, options.Update().SetUpsert(true))
+	return err
+}
+
+func (r *SettingsRepo) Firmware(ctx context.Context) (*settings.Firmware, error) {
+	var s settings.Firmware
+	err := r.c.FindOne(ctx, bson.M{"_id": firmwareSettingsID}).Decode(&s)
+	if IsNoDocs(err) {
+		return &settings.Firmware{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
+func (r *SettingsRepo) SaveFirmware(ctx context.Context, s *settings.Firmware) error {
+	_, err := r.c.UpdateOne(ctx, bson.M{"_id": firmwareSettingsID}, bson.M{"$set": s}, options.Update().SetUpsert(true))
 	return err
 }

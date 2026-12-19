@@ -9,6 +9,7 @@
 #include "hw/power.h"
 #include "hw/touch.h"
 #include "net/ble.h"
+#include "net/ota.h"
 #include "proc/worker.h"
 #include "store/config.h"
 #include "store/recordings.h"
@@ -31,6 +32,7 @@ void setup()
 #endif
     delay(1000);
     Serial.println("\n=== knowpod ===");
+    Serial.println(ota_tag());
     Serial.printf("Reset reason %d, wake-up cause %d\n", (int)esp_reset_reason(), (int)esp_sleep_get_wakeup_cause());
 
 #ifndef BOARD_STICKY_397

@@ -48,6 +48,36 @@ static bool read_bytes(Client &client, uint32_t deadline, String &body, long len
     return true;
 }
 
+// Hands up to `len` bytes to the sink (`len` < 0: until the connection closes), waiting at
+// most `idle_ms` for each piece. Returns false on a stall, an early close or a refusing sink.
+static bool stream_bytes(Client &client, uint32_t idle_ms, long len, const BodySink &sink)
+{
+    uint8_t buf[1024];
+    while (len != 0) {
+        if (!wait_data(client, millis() + idle_ms)) return len < 0 && !client.connected();
+        size_t want = len < 0 ? sizeof(buf) : min<long>(len, sizeof(buf));
+        int n = client.read(buf, want);
+        if (n <= 0) continue;
+        if (!sink(buf, n)) return false;
+        if (len > 0) len -= n;
+    }
+    return true;
+}
+
+static bool stream_body(Client &client, uint32_t idle_ms, bool chunked, long content_length, const BodySink &sink)
+{
+    if (!chunked) return stream_bytes(client, idle_ms, content_length, sink);
+    String line;
+    for (;;) {
+        if (!read_line(client, millis() + idle_ms, line)) return false;
+        line.trim();
+        long size = strtol(line.c_str(), nullptr, 16);
+        if (size <= 0) return true;
+        if (!stream_bytes(client, idle_ms, size, sink)) return false;
+        read_line(client, millis() + idle_ms, line);  // CRLF after chunk data
+    }
+}
+
 // Reads the rest of the response body, decoding chunked transfer encoding.
 static String read_body(Client &client, uint32_t deadline, bool chunked, long content_length)
 {
@@ -139,7 +169,7 @@ static HttpResponse fail(const String &error)
 
 HttpResponse http_request(const String &url, const char *method, const HttpHeaders &headers,
                           const String &content_type, size_t content_length,
-                          const BodyWriter &write_body, uint32_t timeout_ms)
+                          const BodyWriter &write_body, uint32_t timeout_ms, const BodySink &sink)
 {
     Url u;
     if (!parse_url(url, u)) return fail("Invalid URL: " + url);
@@ -212,7 +242,7 @@ HttpResponse http_request(const String &url, const char *method, const HttpHeade
         if (name == "transfer-encoding:" && value.indexOf("chunked") >= 0)
             chunked = true;
         else if (name == "content-length:")
-            body_len = value.toInt();
+            r.content_length = body_len = atol(value.c_str());
         else if (name == "retry-after:")
             r.retry_after_s = value.toInt();
         else if (name == "upload-offset:")
@@ -225,7 +255,10 @@ HttpResponse http_request(const String &url, const char *method, const HttpHeade
     }
 
     // No body for HEAD-like responses
-    if (r.status != 204 && r.status != 304) r.body = read_body(*client, deadline, chunked, body_len);
+    if (sink && r.status >= 200 && r.status < 300)
+        r.complete = stream_body(*client, timeout_ms, chunked, body_len, sink);
+    else if (r.status != 204 && r.status != 304)
+        r.body = read_body(*client, deadline, chunked, body_len);
     client->stop();
     return r;
 }

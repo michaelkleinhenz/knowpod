@@ -5,6 +5,7 @@
 #include "hw/power.h"
 #include "net/ble.h"
 #include "net/live.h"
+#include "net/ota.h"
 #include "net/web.h"
 #include "net/wifi.h"
 #include "proc/worker.h"
@@ -34,6 +35,7 @@ static String device_info()
     s += "\nBluetooth: " + ble_status() + ", " + String(max(ble_paired_count(), 0)) + " paired apps";
     int uploads = worker_pending_uploads();
     if (uploads) s += "\nWaiting for upload: " + String(uploads);
+    s += "\nFirmware: " + String(ota_version()) + " (" + ota_board() + ")";
     s += "\nFree memory: " + String(ESP.getFreeHeap() / 1024) + " KB RAM";
 #ifdef BOARD_HAS_PSRAM
     s += ", " + String(ESP.getFreePsram() / 1024) + " KB PSRAM";
@@ -47,6 +49,80 @@ static String web_access_info()
            "User: knowpod\nPassword: " + config_web_password() + "\n\n"
            "On USB power the device stays awake; on battery it sleeps after the idle time and "
            "the server is unreachable until you wake it.";
+}
+
+// ============================================================
+// Firmware update
+// ============================================================
+
+#define OTA_MIN_BATTERY  20   // percent, unless on USB power
+
+static String megabytes(size_t bytes)
+{
+    return String(bytes / 1048576.0f, 1) + " MB";
+}
+
+static void install_firmware(const FirmwareOffer &offer)
+{
+    PowerStatus p = power_status();
+    if (p.battery_percent >= 0 && p.battery_percent < OTA_MIN_BATTERY && !p.usb_connected) {
+        ui_push(make_message("Battery low", "Charge the battery to at least " + String(OTA_MIN_BATTERY) +
+                                            " % or connect USB power, then update."));
+        return;
+    }
+    String title = "Updating to " + offer.version;
+    worker_set_paused(true);  // no uploads beside the download
+#ifndef BOARD_HAS_PSRAM
+    web_stop();               // the heap has room for one TLS connection and little else
+#endif
+    show_progress(title, "Downloading the firmware ...\nKeep the device on.");
+    int shown = 0;
+    String error;
+    bool ok = ota_install(offer, [&](int percent) {
+        if (percent < shown + 10 && percent < 100) return;
+        shown = percent;
+        show_progress(title, "Downloading the firmware ... " + String(percent) + " %\nKeep the device on.");
+    }, error);
+    if (ok) {
+        show_progress("Firmware " + offer.version + " installed", "Restarting ...");
+        // An upload step may still be finishing; it resumes after the restart anyway
+        for (int i = 0; i < 100 && worker_busy(); i++) delay(100);
+        wifi_off(true);
+        delay(500);
+        ESP.restart();
+    }
+    worker_set_paused(false);
+    ui_push(make_message("Update failed", error + "\n\nThe device keeps running firmware " + ota_version() + "."));
+}
+
+static void check_firmware()
+{
+    if (!config_backend_enabled()) {
+#ifdef HAS_TOUCH
+        ui_push(make_message("Firmware update", "Firmware comes from your KnowPod server. Sign in under "
+                                                "Settings > KnowPod account first."));
+#else
+        ui_push(make_message("Firmware update", "Firmware comes from your KnowPod server. Set \"backend\" "
+                                                "in /config.json first."));
+#endif
+        return;
+    }
+    show_progress("Firmware update", "Checking for new firmware ...");
+    FirmwareOffer offer = ota_check();
+    String running = "This device runs firmware " + String(ota_version()) + ".";
+    if (!offer.ok) {
+        ui_push(make_message("Firmware update", "Could not check for new firmware: " + offer.error));
+    } else if (!offer.newer) {
+        ui_push(make_message("Up to date", running + (offer.available ? String(" It is the newest.")
+                                     : String("\n\nYour KnowPod server has no firmware for it yet. An "
+                                              "administrator uploads it under Admin > Firmware."))));
+    } else {
+        ui_push(make_confirm("Install " + offer.version + "?",
+                             running + " Version " + offer.version + " is available (" + megabytes(offer.size) +
+                             "). The device downloads it and restarts, which takes a minute or two. "
+                             "Recordings stay on the SD card.",
+                             [offer] { install_firmware(offer); }));
+    }
 }
 
 // Pairing mode for the knowpod app: shows the device name to pick in the app
@@ -161,7 +237,7 @@ public:
 #endif
 
 private:
-    enum Item { DEVICE_INFO, WIFI, ACCOUNT, LIVE, BLUETOOTH, SOUNDS, SLEEP, WEB, FLIP };
+    enum Item { DEVICE_INFO, WIFI, ACCOUNT, LIVE, BLUETOOTH, SOUNDS, SLEEP, WEB, FLIP, FIRMWARE };
     ListView list;
     std::vector<Item> ids;
 
@@ -198,6 +274,9 @@ private:
 #ifdef HAS_TOUCH
         add(FLIP, "Screen orientation", config_flip_screen() ? "Upside down" : "Normal");
 #endif
+        String update = ota_update_available();
+        add(FIRMWARE, "Firmware update", update.isEmpty() ? "Version " + String(ota_version())
+                                                          : "Update to " + update + " available");
         list.selected = constrain(sel, 0, (int)ids.size() - 1);
     }
 
@@ -320,6 +399,10 @@ private:
                 else
                     ui_push(make_message("Web access", error + "\n\nIt starts automatically when Wi-Fi is available."));
             }
+            break;
+
+        case FIRMWARE:
+            check_firmware();
             break;
 
         case FLIP: {
