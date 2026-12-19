@@ -24,10 +24,10 @@ const (
 	liveBytesPerMs = elevenlabs.RealtimeSampleRate * 2 / 1000
 	// liveChunk is how much audio is sent to the speech service at once (250 ms).
 	liveChunk = 250 * liveBytesPerMs
-	// liveSummaryEvery is the shortest time between two summary updates, and liveSummaryMin
-	// how much new transcript (characters) makes one worthwhile.
-	liveSummaryEvery = 15 * time.Second
+	// liveSummaryMin is how much new transcript (characters) makes a summary update
+	// worthwhile; updates more often than liveSummaryEvery need only some new text.
 	liveSummaryMin   = 120
+	liveSummaryEvery = 15 * time.Second
 	// liveFinishTimeout bounds the wait for the last phrase and the final summary after the
 	// device stopped.
 	liveFinishTimeout = 90 * time.Second
@@ -54,8 +54,8 @@ type RealtimeSpeech interface {
 // LiveSummarizer keeps the running summary and says which speech key to use.
 type LiveSummarizer interface {
 	LiveTranscriptionKey(ctx context.Context) string
-	CanSummarizeLive(ctx context.Context) bool
-	LiveSummary(ctx context.Context, ownerID string, prev *recording.Summary, more string) (*recording.Summary, error)
+	LiveSummaryEvery(ctx context.Context) (time.Duration, bool)
+	LiveSummary(ctx context.Context, ownerID string, prev *recording.Summary, transcript string, summarized int) (*recording.Summary, error)
 }
 
 // LiveService runs live sessions.
@@ -87,6 +87,7 @@ type liveRun struct {
 	summarizing    bool
 	lastSummary    time.Time
 	summaryEnabled bool
+	summaryEvery   time.Duration // the shortest time between two summary updates
 }
 
 // Run serves one connection of a device for its recording clientID: audio delivers the
@@ -118,7 +119,8 @@ func (s *LiveService) Run(ctx context.Context, dev *device.Device, clientID stri
 	}
 	defer stt.Close()
 
-	r := &liveRun{s: s, dev: dev, live: live, phraseStartMs: live.AudioMs, summaryEnabled: s.ai.CanSummarizeLive(ctx)}
+	r := &liveRun{s: s, dev: dev, live: live, phraseStartMs: live.AudioMs}
+	r.summaryEvery, r.summaryEnabled = s.ai.LiveSummaryEvery(ctx)
 	var sendMu sync.Mutex
 	r.send = func(ev LiveEvent) error {
 		sendMu.Lock()
@@ -256,7 +258,11 @@ func (r *liveRun) summaryDue(final bool) bool {
 		return false
 	}
 	fresh := len(r.live.Transcript) - r.live.SummarizedChars
-	if fresh <= 0 || (!final && (fresh < liveSummaryMin || r.s.clock().Sub(r.lastSummary) < liveSummaryEvery)) {
+	need := liveSummaryMin
+	if r.summaryEvery < liveSummaryEvery {
+		need = 1
+	}
+	if fresh <= 0 || (!final && (fresh < need || r.s.clock().Sub(r.lastSummary) < r.summaryEvery)) {
 		return false
 	}
 	r.summarizing = true
@@ -266,11 +272,12 @@ func (r *liveRun) summaryDue(final bool) bool {
 func (r *liveRun) summarize(ctx context.Context) {
 	r.mu.Lock()
 	prev := r.live.Summary
-	upTo := len(r.live.Transcript)
-	more := strings.TrimLeft(r.live.Transcript[r.live.SummarizedChars:], "\n")
+	transcript := r.live.Transcript
+	summarized := r.live.SummarizedChars
+	upTo := len(transcript)
 	r.mu.Unlock()
 
-	sum, err := r.s.ai.LiveSummary(ctx, r.dev.OwnerID, prev, more)
+	sum, err := r.s.ai.LiveSummary(ctx, r.dev.OwnerID, prev, transcript, summarized)
 
 	r.mu.Lock()
 	r.summarizing = false

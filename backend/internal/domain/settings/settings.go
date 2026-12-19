@@ -23,8 +23,33 @@ type OpenRouter struct {
 	SummaryModel          string `bson:"summaryModel"`
 	// DocumentModel reads the pages of documents (images and PDFs); empty uses the
 	// transcription model.
-	DocumentModel string    `bson:"documentModel,omitempty"`
-	UpdatedAt     time.Time `bson:"updatedAt"`
+	DocumentModel string `bson:"documentModel,omitempty"`
+	// LiveSummaryInterval is how often, in seconds, the running summary of a live
+	// transcript is updated: 0 is the default (LiveSummaryDefault), LiveSummaryFastest
+	// starts each update as soon as the last one is done, LiveSummaryNever turns live
+	// summaries off (the recording is summarized after upload as usual).
+	LiveSummaryInterval int       `bson:"liveSummaryInterval,omitempty"`
+	UpdatedAt           time.Time `bson:"updatedAt"`
+}
+
+// Live summary intervals, in seconds.
+const (
+	LiveSummaryNever   = -1
+	LiveSummaryFastest = 1
+	LiveSummaryDefault = 15
+	LiveSummaryMax     = 3600
+)
+
+// LiveSummaryEvery returns the time between two updates of a live summary, and false when
+// live summaries are off.
+func (o *OpenRouter) LiveSummaryEvery() (time.Duration, bool) {
+	switch {
+	case o.LiveSummaryInterval < 0:
+		return 0, false
+	case o.LiveSummaryInterval == 0:
+		return LiveSummaryDefault * time.Second, true
+	}
+	return time.Duration(min(o.LiveSummaryInterval, LiveSummaryMax)) * time.Second, true
 }
 
 // Provider returns the transcription provider.
