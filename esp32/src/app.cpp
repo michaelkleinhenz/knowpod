@@ -27,8 +27,9 @@
 //
 // reTerminal Sticky (touch screen, HAS_3KEYS):
 //   tap             open/choose        swipe up/down, Up/Down keys   scroll
-//   swipe right, ‹  back               AI click      open/choose (stop while recording)
-//   hold AI ~1 s    start recording    hold AI 2 s   power off
+//   swipe right, ‹  back               AI click      sleep (stop while recording)
+//   Record tile     start recording    hold AI 2 s   power off
+//   asleep: the AI button wakes the device
 //   while recording: Up/Down switch transcript/summary, tap the buttons to highlight/stop
 //
 // 1.54" buttons:
@@ -146,17 +147,12 @@ static void enter_deep_sleep()
     rtc_gpio_pullup_dis((gpio_num_t)PIN_KEY_PWR);
     esp_sleep_enable_ext0_wakeup((gpio_num_t)PIN_KEY_PWR, 1);
 #elif defined(HAS_3KEYS)
-    static const gpio_num_t WAKE_PINS[] = {
-        (gpio_num_t)PIN_KEY_UP, (gpio_num_t)PIN_KEY_OK, (gpio_num_t)PIN_KEY_DOWN};
-    // The press that sent us to sleep must be over, or it wakes the board at once
-    for (gpio_num_t pin : WAKE_PINS) while (digitalRead(pin) == LOW) delay(10);
-    uint64_t mask = 0;
-    for (gpio_num_t pin : WAKE_PINS) {
-        rtc_gpio_pullup_en(pin);
-        rtc_gpio_pulldown_dis(pin);
-        mask |= 1ULL << pin;
-    }
-    esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
+    // Only the AI button wakes the Sticky, so the side keys can't wake it by accident.
+    // The press that sent us to sleep must be over, or it wakes the board at once.
+    while (digitalRead(PIN_KEY_OK) == LOW) delay(10);
+    rtc_gpio_pullup_en((gpio_num_t)PIN_KEY_OK);
+    rtc_gpio_pulldown_dis((gpio_num_t)PIN_KEY_OK);
+    esp_sleep_enable_ext1_wakeup(1ULL << PIN_KEY_OK, ESP_EXT1_WAKEUP_ANY_LOW);
 #else
     // 1.54": only PWR is on an LP GPIO that can wake the C6 (active low)
     while (digitalRead(PIN_KEY_PWR) == LOW) delay(10);  // the press that sent us to sleep
@@ -247,6 +243,7 @@ static void handle_event(const ButtonEvent &ev)
 
 #elif defined(HAS_3KEYS)
     // ── reTerminal Sticky (AI + Up/Down; the touch screen does the rest) ──
+    // The AI button sleeps (and wakes) the device; recordings start from the Record tile.
     if (ev.id == BTN_OK && ev.action == BTN_VLONG) {
         power_off_now();
         return;
@@ -254,12 +251,12 @@ static void handle_event(const ButtonEvent &ev)
 
     if (session_active()) {
         if (ev.id == BTN_OK && ev.action == BTN_CLICK) stop_recording();
-        else if (Screen *top = ui_top()) top->on_button(ev);  // Up/Down: transcript or summary
+        else if (ev.id != BTN_OK) { if (Screen *top = ui_top()) top->on_button(ev); }  // Up/Down: transcript or summary
         return;
     }
 
-    if (ev.id == BTN_OK && ev.action == BTN_LONG) {
-        if (!recorder_active()) start_recording_from_ui();
+    if (ev.id == BTN_OK) {  // click, or released before the power-off hold
+        if (!recorder_active()) enter_deep_sleep();
         return;
     }
 
