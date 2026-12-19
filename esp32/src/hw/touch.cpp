@@ -149,7 +149,8 @@ static void to_screen(int rx, int ry, int16_t &x, int16_t &y)
         std::swap(mx, my);
     }
     int px = rx * SCREEN_W / mx, py = ry * SCREEN_H / my;
-    if (flipped) {
+    // Upright (as in Seeed's touch code): x along the chip's x, y against its y
+    if (!flipped) {
         x = px;
         y = SCREEN_H - 1 - py;
     } else {

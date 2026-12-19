@@ -15,7 +15,9 @@
 //
 // Orientation: Seeed's firmware shows its upright landscape picture by turning it 180° and
 // mirroring it left to right, which together flip it top to bottom. The framebuffer here is
-// that upright landscape picture, so its rows are sent bottom row first.
+// that upright landscape picture, so its rows are sent bottom row first. The UI draws on it
+// in portrait with the top on the landscape picture's left (the way Seeed's touch code
+// holds the device).
 
 #define SSD2677_CHIP_ID   0x07
 #define SPI_HZ            10000000
@@ -25,6 +27,8 @@ static const SPISettings spi_settings(SPI_HZ, MSBFIRST, SPI_MODE0);
 static bool ssd2677 = false;
 static bool ssd2677_powered = false;  // high voltage left on after a refresh
 static bool awake = false;            // the controller is initialized (not in deep sleep)
+static int active_mode = -1;          // the refresh mode the controller is set up for
+static bool after_standby = false;    // SSD1677: analog and clock were switched off
 static uint8_t *on_screen = nullptr;  // what the panel shows: the base of a partial refresh
 static uint8_t *row_buf = nullptr;    // one row, converted for sending
 static int ambient_c = 25;            // for the SSD2677's temperature-dependent waveforms
@@ -141,7 +145,7 @@ static void ssd1677_init(EpdRefresh mode)
 {
     reset();
     wait_ready(8000);
-    if (mode != EPD_REFRESH_PARTIAL) {
+    if (mode == EPD_REFRESH_FULL) {
         command(0x12);  // software reset
         wait_ready(8000);
     }
@@ -166,7 +170,6 @@ static void ssd1677_init(EpdRefresh mode)
     command(0x4F);
     data(zero, sizeof(zero));
     wait_ready(8000);
-    if (mode == EPD_REFRESH_FAST) reg(0x1A, 0x6A);  // temperature override selects the fast LUT
 }
 
 // Writes a picture into one of the controller's RAMs (0x24 new, 0x26 old), bottom row first.
@@ -179,25 +182,35 @@ static void ssd1677_write(uint8_t ram, const uint8_t *fb)
     end_transfer();
 }
 
+// Seeed's lifecycle: the controller is set up once per refresh mode (a reset when the mode
+// changes) and stays awake in between; after each refresh it goes to standby (analog supply
+// and clock off), from which the next partial refresh starts them again itself (0xFF).
 static void ssd1677_show(const uint8_t *fb, EpdRefresh mode)
 {
-    ssd1677_init(mode);
+    if (!awake || active_mode != mode) {
+        ssd1677_init(mode);
+        active_mode = mode;
+        after_standby = false;
+    }
     if (mode == EPD_REFRESH_PARTIAL) {
         ssd1677_write(0x26, on_screen);
         ssd1677_write(0x24, fb);
         const uint8_t ctrl[] = {0x00, 0x00};
         command(0x21);
         data(ctrl, sizeof(ctrl));
-        reg(0x22, 0xFF);
+        reg(0x22, after_standby ? 0xFF : 0xFC);
     } else {
-        ssd1677_write(0x24, fb);
         ssd1677_write(0x26, fb);
-        reg(0x22, mode == EPD_REFRESH_FAST ? 0xD7 : 0xF7);
+        ssd1677_write(0x24, fb);
+        reg(0x22, 0xF4);
     }
     command(0x20);
     wait_ready(8000);
-    reg(0x10, 0x03);  // deep sleep; the next refresh starts with a reset
-    delay(5);
+    // Standby until the next refresh
+    reg(0x22, 0x03);
+    command(0x20);
+    wait_ready(8000);
+    after_standby = true;
 }
 
 // ============================================================
@@ -254,7 +267,10 @@ static void ssd2677_pack(uint8_t old_bits, uint8_t new_bits, uint8_t *out)
 
 static void ssd2677_show(const uint8_t *fb, EpdRefresh mode)
 {
-    if (!awake) ssd2677_init();
+    if (!awake || active_mode != mode) {
+        ssd2677_init();  // as Seeed's driver does whenever the refresh mode changes
+        active_mode = mode;
+    }
     reg(0xE0, 0x12);
     reg(0xE6, ssd2677_waveform(mode));
     command(0xA5);
@@ -282,6 +298,11 @@ static void ssd2677_show(const uint8_t *fb, EpdRefresh mode)
     command(0x12);
     data(0x00);
     wait_ready(30000);
+    // Standby: high voltage off until the next refresh
+    command(0x02);
+    data(0x00);
+    wait_ready(30000);
+    ssd2677_powered = false;
 }
 
 static void ssd2677_sleep()
@@ -333,27 +354,32 @@ void epd_set_ambient(int celsius)
 
 void epd_power_off()
 {
-    if (ssd2677 && awake) ssd2677_sleep();
+    if (awake) {
+        if (ssd2677) ssd2677_sleep();
+        else reg(0x10, 0x03);  // SSD1677 deep sleep
+        delay(100);
+    }
     awake = false;
+    active_mode = -1;
     digitalWrite(PIN_EPD_EN, LOW);
 }
 
 void epd_show(const uint8_t *fb, EpdRefresh mode)
 {
     static bool has_base = false;
-    if (!on_screen || !has_base) mode = mode == EPD_REFRESH_PARTIAL ? EPD_REFRESH_FAST : mode;
+    // The fast-waveform trick of other SSD1677 panels leaves this one inverted and ghosted:
+    // a clean refresh is the standard full one, as in Seeed's firmware
+    if (mode == EPD_REFRESH_FAST) mode = EPD_REFRESH_FULL;
+    if (!on_screen || !has_base) mode = EPD_REFRESH_FULL;
     if (digitalRead(PIN_EPD_EN) == LOW) {
         digitalWrite(PIN_EPD_EN, HIGH);
         delay(10);
     }
 
     uint32_t start = millis();
-    if (ssd2677) {
-        ssd2677_show(fb, mode);
-        awake = true;  // the SSD2677 keeps its configuration between refreshes
-    } else {
-        ssd1677_show(fb, mode);
-    }
+    if (ssd2677) ssd2677_show(fb, mode);
+    else ssd1677_show(fb, mode);
+    awake = true;  // the controller keeps its configuration between refreshes
     if (on_screen) memcpy(on_screen, fb, EPD_FB_SIZE);
     has_base = true;
     Serial.printf("EPD: %s refresh in %lu ms\n",

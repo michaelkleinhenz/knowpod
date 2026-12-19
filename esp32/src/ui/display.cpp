@@ -59,7 +59,7 @@ void display_begin()
 #if defined(BOARD_EPAPER_397)
     canvas->setRotation(3);  // portrait, as in the factory firmware
 #elif defined(BOARD_STICKY_397)
-    canvas->setRotation(flipped ? 3 : 1);  // portrait
+    canvas->setRotation(flipped ? 1 : 3);  // portrait, top at the landscape picture's left
 #endif
     u8g2.begin(*canvas);
     u8g2.setFontMode(1);
@@ -70,7 +70,7 @@ void display_set_flipped(bool f)
 {
     flipped = f;
 #if defined(BOARD_STICKY_397)
-    if (canvas) canvas->setRotation(flipped ? 3 : 1);
+    if (canvas) canvas->setRotation(flipped ? 1 : 3);
 #endif
 }
 
