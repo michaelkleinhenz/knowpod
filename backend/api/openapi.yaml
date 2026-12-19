@@ -168,8 +168,6 @@ tags:
     description: OpenRouter API key and the models used to transcribe and summarize recordings, and the optional ElevenLabs transcription. Administrators only.
   - name: "Admin: email"
     description: Amazon SES settings for outgoing email and a test send. Administrators only.
-  - name: "Admin: firmware"
-    description: Firmware images the recorders install over Wi-Fi.
   - name: "Admin: backup"
     description: |
       A full backup of everything in the system, and a full restore from one. Administrators
@@ -418,59 +416,6 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "503":
           description: Live transcripts are not available on this server
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-
-  /firmware:
-    get:
-      tags: ["Device uploads"]
-      summary: Firmware for the recorder's board
-      description: |
-        The firmware image an administrator uploaded for the board (Admin → Firmware), and
-        whether it is newer than the version the recorder runs. The recorder then downloads
-        it from `GET /firmware/download` and installs it.
-      security: [{ deviceToken: [] }]
-      parameters:
-        - name: board
-          in: query
-          required: true
-          schema: { type: string }
-          description: The firmware's build environment, e.g. `reterminal-sticky`
-        - name: version
-          in: query
-          schema: { type: string }
-          description: The version the recorder runs, e.g. `0.20.0`
-      responses:
-        "200":
-          description: The board's firmware
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/DeviceFirmware" }
-        "401": { $ref: "#/components/responses/Error" }
-        "404":
-          description: No firmware was uploaded for this board
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-
-  /firmware/download:
-    get:
-      tags: ["Device uploads"]
-      summary: Download the board's firmware image
-      description: |
-        The app image to write to the recorder's inactive OTA partition. The headers
-        `X-Firmware-Version` and `X-Firmware-Sha256` repeat what `GET /firmware` reported.
-      security: [{ deviceToken: [] }]
-      parameters:
-        - name: board
-          in: query
-          required: true
-          schema: { type: string }
-      responses:
-        "200":
-          description: The image
-          content:
-            application/octet-stream: { schema: { type: string, format: binary } }
-        "401": { $ref: "#/components/responses/Error" }
-        "404":
-          description: No firmware was uploaded for this board
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /me/pocket:
@@ -3383,81 +3328,6 @@ paths:
           description: Another backup or restore is running (code `backup_busy`)
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
-  /admin/firmware:
-    get:
-      tags: ["Admin: firmware"]
-      summary: List the uploaded firmware images
-      description: The current firmware image of each board, by board.
-      security: [{ sessionCookie: [] }, { adminToken: [] }]
-      responses:
-        "200":
-          description: The images
-          content:
-            application/json:
-              schema: { type: array, items: { $ref: "#/components/schemas/FirmwareImage" } }
-        "401": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
-    post:
-      tags: ["Admin: firmware"]
-      summary: Upload a firmware image
-      description: |
-        Makes the file the board's current firmware, replacing the previous one. Recorders of
-        that board running an older version offer to install it. Send the file as the request
-        body: an app image (`.pio/build/<env>/firmware.bin`) or a merged image as the release
-        workflow builds it (`knowpod-<version>-<board>.bin`), whose app part is kept. knowpod
-        firmware names its board and version inside; files without that marker need the
-        `board` and `version` parameters.
-        `curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" --data-binary @firmware.bin "https://your-host/api/v1/admin/firmware"`
-      security: [{ sessionCookie: [] }, { adminToken: [] }]
-      parameters:
-        - name: board
-          in: query
-          schema: { type: string }
-          description: The board, e.g. `reterminal-sticky`; must match the file's marker
-        - name: version
-          in: query
-          schema: { type: string }
-          description: The version, e.g. `0.21.0`; overrides the file's marker
-        - name: name
-          in: query
-          schema: { type: string }
-          description: The file's name, shown in the list
-      requestBody:
-        required: true
-        content:
-          application/octet-stream: { schema: { type: string, format: binary } }
-      responses:
-        "201":
-          description: Stored
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/FirmwareImage" }
-        "400":
-          description: Not an ESP32 app or merged image, for another board than given, or board or version unknown (code `invalid_input`)
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "401": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
-        "413":
-          description: Larger than 16 MB, or its app larger than an app partition (code `too_large`)
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-
-  /admin/firmware/{board}:
-    delete:
-      tags: ["Admin: firmware"]
-      summary: Remove a board's firmware image
-      description: Recorders of the board are offered no update until another image is uploaded.
-      security: [{ sessionCookie: [] }, { adminToken: [] }]
-      parameters:
-        - name: board
-          in: path
-          required: true
-          schema: { type: string }
-      responses:
-        "204": { description: Removed }
-        "401": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-
 components:
   securitySchemes:
     deviceToken:
@@ -3485,23 +3355,6 @@ components:
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   schemas:
-    FirmwareImage:
-      type: object
-      properties:
-        board: { type: string, example: reterminal-sticky }
-        version: { type: string, example: 0.21.0 }
-        size: { type: integer, format: int64, description: Size of the app image in bytes }
-        sha256: { type: string, description: SHA-256 of the app image, hex }
-        fileName: { type: string }
-        uploadedAt: { type: string, format: date-time }
-    DeviceFirmware:
-      type: object
-      properties:
-        board: { type: string }
-        version: { type: string }
-        size: { type: integer, format: int64 }
-        sha256: { type: string }
-        newer: { type: boolean, description: Newer than the version the recorder runs }
     ShareRole:
       type: string
       enum: [viewer, editor]

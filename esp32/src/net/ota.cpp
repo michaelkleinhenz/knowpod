@@ -15,16 +15,22 @@
 #ifndef FW_BOARD
 #define FW_BOARD "unknown"
 #endif
+#ifndef FW_LABEL
+#define FW_LABEL FW_BOARD
+#endif
+#ifndef FW_REPO
+#define FW_REPO "michaelkleinhenz/knowpod"
+#endif
 
+#define MANIFEST_URL         "https://github.com/" FW_REPO "/releases/latest/download/firmware.json"
+#define RELEASE_URL          "https://github.com/" FW_REPO "/releases/download/"
 #define CHECK_TIMEOUT_MS     20000
 #define DOWNLOAD_IDLE_MS     30000      // the download may stall this long
+#define MAX_REDIRECTS        5          // github.com hands release files to its file servers
 #define CHECK_EVERY_S        (24 * 3600)
 #define RETRY_FAILED_S       3600       // after a failed background check
 
-// The backend reads the board and version of an uploaded image from this marker
-// (backend/internal/service/firmware.go), so admins needn't type them.
-extern "C" __attribute__((used)) const char knowpod_firmware_tag[] =
-    "KNOWPOD-FIRMWARE board=" FW_BOARD " version=" FW_VERSION ";";
+static const char tag[] = "knowpod firmware " FW_VERSION " (" FW_BOARD ")";
 
 // Kept through deep sleep, so the device doesn't ask at every wake-up
 RTC_DATA_ATTR static time_t last_check = 0;     // wall-clock time of the last check
@@ -34,7 +40,7 @@ static SemaphoreHandle_t mutex = xSemaphoreCreateMutex();
 
 const char *ota_version() { return FW_VERSION; }
 const char *ota_board()   { return FW_BOARD; }
-const char *ota_tag()     { return knowpod_firmware_tag; }
+const char *ota_tag()     { return tag; }
 
 String ota_update_available()
 {
@@ -44,44 +50,92 @@ String ota_update_available()
     return v;
 }
 
-static HttpHeaders auth_headers()
+// ============================================================
+// Versions
+// ============================================================
+
+// "1.2.3" or "1.2.3-dev": the numbers, and whether there is a suffix (older than without)
+static bool parse_version(const String &v, long out[3], bool &suffix)
 {
-    return {{"Authorization", "Bearer " + config_backend_token()}};
+    const char *p = v.c_str();
+    if (*p == 'v') p++;
+    for (int i = 0; i < 3; i++) {
+        if (!isdigit((unsigned char)*p)) return false;
+        char *end;
+        out[i] = strtol(p, &end, 10);
+        p = end;
+        if (i < 2 && *p++ != '.') return false;
+    }
+    suffix = *p == '-' || *p == '+';
+    return *p == 0 || suffix;
+}
+
+// > 0 when `a` is newer than `b`; anything that isn't a version is older than all versions
+static int compare_versions(const String &a, const String &b)
+{
+    long va[3], vb[3];
+    bool sa, sb;
+    bool oka = parse_version(a, va, sa), okb = parse_version(b, vb, sb);
+    if (!oka || !okb) return (int)oka - (int)okb;
+    for (int i = 0; i < 3; i++)
+        if (va[i] != vb[i]) return va[i] > vb[i] ? 1 : -1;
+    return (int)sb - (int)sa;
+}
+
+// ============================================================
+// GitHub
+// ============================================================
+
+// GETs the URL, following redirects (github.com sends release files on to its file servers).
+static HttpResponse get(String url, uint32_t timeout_ms, const BodySink &sink = nullptr)
+{
+    HttpHeaders headers = {{"User-Agent", "knowpod-recorder/" FW_VERSION}, {"Accept", "*/*"}};
+    for (int i = 0;; i++) {
+        HttpResponse r = http_request(url, "GET", headers, "", 0, nullptr, timeout_ms, sink);
+        bool redirect = r.status == 301 || r.status == 302 || r.status == 303 || r.status == 307 || r.status == 308;
+        if (!redirect || r.location.isEmpty() || i == MAX_REDIRECTS) return r;
+        if (r.location.startsWith("/")) {
+            int host_end = url.indexOf('/', url.indexOf("://") + 3);
+            url = (host_end < 0 ? url : url.substring(0, host_end)) + r.location;
+        } else {
+            url = r.location;
+        }
+    }
 }
 
 FirmwareOffer ota_check()
 {
     FirmwareOffer o;
-    if (!config_backend_enabled()) {
-        o.error = "Sign in to your KnowPod account first.";
-        return o;
-    }
     if (!wifi_connect()) {
         o.error = config_wifi().empty() ? "Set up Wi-Fi first." : "No Wi-Fi network in range.";
         return o;
     }
-    String url = config_backend_url() + "/firmware?board=" + FW_BOARD + "&version=" + FW_VERSION;
-    HttpResponse r = http_request(url, "GET", auth_headers(), "", 0, nullptr, CHECK_TIMEOUT_MS);
+    HttpResponse r = get(MANIFEST_URL, CHECK_TIMEOUT_MS);
     if (r.status == 404) {
-        o.ok = true;  // nothing uploaded for this board (or an older server without updates)
+        o.ok = true;  // the latest release has no firmware.json (made before updates existed)
     } else if (r.status == 200) {
         JsonDocument doc;
         if (deserializeJson(doc, r.body)) {
-            o.error = "Unexpected answer from the server.";
+            o.error = "The release's firmware.json can't be read.";
             return o;
         }
         o.ok = true;
-        o.available = true;
-        o.version = doc["version"] | "";
-        o.size = doc["size"] | 0;
-        o.sha256 = doc["sha256"] | "";
-        o.newer = (doc["newer"] | false) && o.size > 0 && o.sha256.length() == 64;
-    } else if (r.status == 401) {
-        o.error = "The server no longer accepts this device. Sign in again.";
+        String version = doc["version"] | "";
+        String release = doc["tag"] | "";
+        JsonObject board = doc["boards"][FW_LABEL];
+        String file = board["file"] | "";
+        o.available = !board.isNull() && !version.isEmpty() && !file.isEmpty();
+        if (o.available) {
+            o.version = version;
+            o.size = board["size"] | 0;
+            o.sha256 = board["sha256"] | "";
+            o.url = RELEASE_URL + (release.isEmpty() ? "desktop-v" + version : release) + "/" + file;
+            o.newer = compare_versions(version, FW_VERSION) > 0 && o.size > 0 && o.sha256.length() == 64;
+        }
     } else if (r.status < 0) {
         o.error = r.body;
     } else {
-        o.error = "Server error (HTTP " + String(r.status) + ").";
+        o.error = "GitHub answered HTTP " + String(r.status) + ".";
     }
 
     if (o.ok) {
@@ -89,15 +143,15 @@ FirmwareOffer ota_check()
         strlcpy(available, o.newer ? o.version.c_str() : "", sizeof(available));
         if (clock_valid()) last_check = time(nullptr);
         xSemaphoreGive(mutex);
-        Serial.printf("[ota] running %s %s; server has %s%s\n", FW_BOARD, FW_VERSION,
-                      o.available ? o.version.c_str() : "nothing", o.newer ? " (newer)" : "");
+        Serial.printf("[ota] running %s %s; latest release has %s%s\n", FW_BOARD, FW_VERSION,
+                      o.available ? o.version.c_str() : "no firmware for it", o.newer ? " (newer)" : "");
     }
     return o;
 }
 
 void ota_check_if_due()
 {
-    if (!config_backend_enabled() || !wifi_connected() || !clock_valid()) return;
+    if (!wifi_connected() || !clock_valid()) return;
     time_t now = time(nullptr);
     static time_t failed_at = 0;  // since boot or wake-up
     if (last_check && now - last_check < CHECK_EVERY_S && now >= last_check) return;
@@ -106,6 +160,10 @@ void ota_check_if_due()
     failed_at = o.ok ? 0 : now;
     if (!o.ok) Serial.printf("[ota] background check failed: %s\n", o.error.c_str());
 }
+
+// ============================================================
+// Install
+// ============================================================
 
 static String hex(const uint8_t *b, size_t n)
 {
@@ -121,7 +179,7 @@ static String hex(const uint8_t *b, size_t n)
 
 bool ota_install(const FirmwareOffer &offer, const std::function<void(int)> &progress, String &error)
 {
-    if (!offer.newer) {
+    if (!offer.newer || offer.url.isEmpty()) {
         error = "No newer firmware.";
         return false;
     }
@@ -165,8 +223,7 @@ bool ota_install(const FirmwareOffer &offer, const std::function<void(int)> &pro
     };
 
     wifi_full_power(true);
-    String url = config_backend_url() + "/firmware/download?board=" + FW_BOARD;
-    HttpResponse r = http_request(url, "GET", auth_headers(), "", 0, nullptr, DOWNLOAD_IDLE_MS, sink);
+    HttpResponse r = get(offer.url, DOWNLOAD_IDLE_MS, sink);
     wifi_full_power(false);
 
     uint8_t digest[32];
