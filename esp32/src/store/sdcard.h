@@ -15,3 +15,9 @@
 
 // Mounts the card at /sdcard.
 bool sdcard_begin();
+
+bool sdcard_mounted();
+
+// Free space on the mounted card in bytes, 0 without a card. Cached for a few seconds,
+// since screens ask on every redraw.
+uint64_t sdcard_free_bytes();
