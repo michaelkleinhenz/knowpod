@@ -4,6 +4,7 @@
 #include <atomic>
 #include "audio/audio.h"
 #include "hw/clock.h"
+#include "i18n.h"
 
 static fs::FS *rec_fs = nullptr;
 static SemaphoreHandle_t mutex = xSemaphoreCreateRecursiveMutex();
@@ -193,13 +194,11 @@ String format_duration(float seconds)
 
 String recording_display_date(uint32_t unix_time, bool compact)
 {
-    if (!unix_time) return "Unknown date";
+    if (!unix_time) return T("Unknown date");
     time_t t = unix_time;
     tm local;
     localtime_r(&t, &local);
-    char buf[32];
-    strftime(buf, sizeof(buf), compact ? "%a %d.%m. %H:%M" : "%a %d.%m.%Y %H:%M", &local);
-    return buf;
+    return format_time(compact ? "%a %d.%m. %H:%M" : "%a %d.%m.%Y %H:%M", local);
 }
 
 String recording_display_title(const RecordingInfo &info, bool compact)
@@ -210,12 +209,12 @@ String recording_display_title(const RecordingInfo &info, bool compact)
 
 String recording_state_label(const RecordingInfo &info)
 {
-    if (info.state == "recording") return "Recording";
-    if (info.state == "error")     return "Error";
-    if (info.upload == "done")     return "Uploaded";
-    if (info.upload == "failed")   return "Upload failed";
-    if (info.upload == "uploading") return "Upload " + String(info.upload_percent) + "%";
-    return "Not uploaded";
+    if (info.state == "recording") return T("Recording");
+    if (info.state == "error")     return T("Error");
+    if (info.upload == "done")     return T("Uploaded");
+    if (info.upload == "failed")   return T("Upload failed");
+    if (info.upload == "uploading") return TF("Upload %1%", String(info.upload_percent));
+    return T("Not uploaded");
 }
 
 // ============================================================

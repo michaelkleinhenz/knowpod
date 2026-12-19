@@ -4,6 +4,7 @@
 #include <esp_heap_caps.h>
 #include <memory>
 #include "net/wifi.h"
+#include "i18n.h"
 
 // ============================================================
 // Reading
@@ -173,7 +174,7 @@ HttpResponse http_request(const String &url, const char *method, const HttpHeade
 {
     Url u;
     if (!parse_url(url, u)) return fail("Invalid URL: " + url);
-    if (!wifi_connected()) return fail("Wi-Fi not connected");
+    if (!wifi_connected()) return fail(T("Wi-Fi not connected"));
 
     std::unique_ptr<NetworkClient> client;
     if (u.https) {
@@ -193,7 +194,7 @@ HttpResponse http_request(const String &url, const char *method, const HttpHeade
                       u.host.c_str(), heap_free, heap_block,
                       (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
                       (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
-        String error = "Connection to " + u.host + " failed";
+        String error = TF("Connection to %1 failed", u.host);
         char reason[100];
         if (u.https && static_cast<NetworkClientSecure *>(client.get())->lastError(reason, sizeof(reason)))
             error += String(" (") + reason + ")";
@@ -215,7 +216,7 @@ HttpResponse http_request(const String &url, const char *method, const HttpHeade
     if (write_body && !write_body(out)) out.failed = true;
     if (out.failed) {
         client->stop();
-        return fail("Upload failed");
+        return fail(T("Upload failed"));
     }
 
     // Status line, e.g. "HTTP/1.1 200 OK"; the server may take a while to answer
@@ -226,7 +227,7 @@ HttpResponse http_request(const String &url, const char *method, const HttpHeade
     r.status = line.length() > 9 ? line.substring(9, 12).toInt() : 0;
     if (r.status == 0) {
         client->stop();
-        return fail("No response (timeout)");
+        return fail(T("No response (timeout)"));
     }
 
     bool chunked = false;

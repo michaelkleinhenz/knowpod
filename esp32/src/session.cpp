@@ -11,6 +11,7 @@
 #include "proc/worker.h"
 #include "store/config.h"
 #include "store/recordings.h"
+#include "i18n.h"
 
 #define LOW_BATTERY_PERCENT  3      // stop before the PMIC cuts power at 5 %
 #define BATTERY_CHECK_MS     10000
@@ -40,13 +41,13 @@ bool session_start(String &error)
     uint64_t total = SDCARD.totalBytes();
     free_bytes_at_start = total - SDCARD.usedBytes();
     if (free_bytes_at_start < 10ull * 1024 * 1024) {
-        error = "SD card is full.";
+        error = T("SD card is full.");
         return false;
     }
 
     id = recording_new_id();
     if (!recording_create(id)) {
-        error = "Cannot create " + recording_dir(id);
+        error = TF("Cannot create %1", recording_dir(id));
         return false;
     }
 
@@ -73,7 +74,7 @@ bool session_start(String &error)
     if (config_sound_cues()) play_cue(CUE_START);
 
     if (!recorder_start(SDCARD, recording_path(id, REC_AUDIO_FILE).c_str())) {
-        error = "Cannot start recording.";
+        error = T("Cannot start recording.");
         meta["state"] = "error";
         meta["error"] = error;
         recording_save_meta(id, meta);
@@ -107,7 +108,7 @@ bool session_poll(String &reason)
     recorder_poll();
 
     if (recorder_failed()) {
-        reason = "Recording stopped: SD card full or write error.";
+        reason = T("Recording stopped: SD card full or write error.");
         return false;
     }
 
@@ -116,7 +117,7 @@ bool session_poll(String &reason)
         last_battery_check = now;
         PowerStatus p = power_status();
         if (p.battery_percent >= 0 && p.battery_percent <= LOW_BATTERY_PERCENT && !p.usb_connected) {
-            reason = "Recording stopped: battery low.";
+            reason = T("Recording stopped: battery low.");
             return false;
         }
     }

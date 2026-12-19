@@ -17,6 +17,7 @@
 #include "store/config.h"
 #include "store/recordings.h"
 #include "ui/screens.h"
+#include "i18n.h"
 
 // 3.97" buttons (HAS_ROCKER):
 //   rocker up/down  scroll             rocker press  open/choose
@@ -54,9 +55,9 @@ static uint32_t cpu_full_mhz = 0;  // the clock the chip boots with
 void start_recording_from_ui()
 {
     String error;
-    if (!sd_ok) error = "No SD card.";
-    else if (!codec_ok) error = "Microphone not available.";
-    else if (recorder_active()) error = "The microphone is busy.";
+    if (!sd_ok) error = T("No SD card.");
+    else if (!codec_ok) error = T("Microphone not available.");
+    else if (recorder_active()) error = T("The microphone is busy.");
     if (error.isEmpty() && session_start(error)) {
         ui_push(make_recording());
         return;
@@ -71,8 +72,8 @@ static void stop_recording(const String &reason = String())
 
     String body;
     if (!reason.isEmpty()) body += reason + "\n\n";
-    body += "Duration: " + format_duration(info.seconds) + "\n";
-    body += "Highlights: " + String(info.highlights) + "\n\n";
+    body += T("Duration: ") + format_duration(info.seconds) + "\n";
+    body += T("Highlights: ") + String(info.highlights) + "\n\n";
     // Without Wi-Fi, a paired knowpod app takes the recording over Bluetooth and uploads it
     bool via_app = config_bluetooth_enabled() && ble_paired_count() > 0;
 #ifdef HAS_TOUCH
@@ -82,13 +83,13 @@ static void stop_recording(const String &reason = String())
 #endif
     LiveView live = live_view();
     if (!config_backend_enabled() || (config_wifi().empty() && !via_app))
-        body += setup;
+        body += T(setup);
     else if (live_busy() && !live.transcript.isEmpty())
-        body += "The live transcript and summary become the note's; the audio is uploaded "
-                "to KnowPod too.";
+        body += T("The live transcript and summary become the note's; the audio is uploaded "
+                  "to KnowPod too.");
     else
-        body += "It is uploaded to knowpod when Wi-Fi is available (or through the paired app); "
-                "the transcript and summary appear there.";
+        body += T("It is uploaded to knowpod when Wi-Fi is available (or through the paired app); "
+                  "the transcript and summary appear there.");
 
     ui_replace(make_message(reason.isEmpty() ? "Saved" : "Recording stopped", body, false, SAVED_HOME_MS));
     ui_dirty(true);  // the recording screen changed many times
@@ -109,12 +110,12 @@ static void power_off_now()
     display_clear();
 #if SCREEN_H >= 400
     draw_logo(SCREEN_W / 2, SCREEN_H / 2 - 50, 72);
-    draw_text_centered(SCREEN_H / 2 + 20, "Powered off", FONT_BODY);
-    draw_text_centered(SCREEN_H / 2 + 60, POWER_ON_HINT, FONT_SMALL);
+    draw_text_centered(SCREEN_H / 2 + 20, T("Powered off"), FONT_BODY);
+    draw_text_centered(SCREEN_H / 2 + 60, T(POWER_ON_HINT), FONT_SMALL);
 #else
     draw_logo(SCREEN_W / 2, SCREEN_H / 2 - 20, 28);
-    draw_text_centered(SCREEN_H / 2 + 14, "Powered off", FONT_BODY);
-    draw_text_centered(SCREEN_H / 2 + 30, POWER_ON_HINT, FONT_SMALL);
+    draw_text_centered(SCREEN_H / 2 + 14, T("Powered off"), FONT_BODY);
+    draw_text_centered(SCREEN_H / 2 + 30, T(POWER_ON_HINT), FONT_SMALL);
 #endif
     display_update(true);
     web_stop();

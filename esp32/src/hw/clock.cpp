@@ -1,5 +1,6 @@
 #include "clock.h"
 #include "board.h"
+#include "i18n.h"
 #include <Wire.h>
 #include <sys/time.h>
 #include <esp_sntp.h>
@@ -93,7 +94,5 @@ String clock_format(const char *fmt)
     time_t now = time(nullptr);
     tm local;
     localtime_r(&now, &local);
-    char buf[64];
-    strftime(buf, sizeof(buf), fmt, &local);
-    return buf;
+    return format_time(fmt, local);
 }

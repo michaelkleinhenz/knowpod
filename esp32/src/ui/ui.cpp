@@ -181,7 +181,7 @@ void ui_render(bool force)
     if (top) {
         debug_stage = "render: screen";
         top->draw();
-        const char *hint = top->hint();
+        const char *hint = T(top->hint());
         if (hint && *hint) {
 #if defined(LIGHT_UI)
             // no rule: the hint floats at the bottom
@@ -232,7 +232,7 @@ void draw_button(const Rect &r, const String &label, bool filled, Font font)
         g.drawRoundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, radius - 1, INK);
     }
 #endif
-    String t = fit_text(label, font, r.w - 16);
+    String t = fit_text(T(label.c_str()), font, r.w - 16);
     draw_text(r.x + (r.w - text_width(t.c_str(), font)) / 2, r.y + (r.h + font_ascent(font)) / 2 - 1, t.c_str(), font,
               filled ? PAPER : INK);
 }
@@ -268,14 +268,15 @@ void draw_title(const String &title, const String &subtitle)
         x += BACK_W;
     }
 #endif
-    String t = fit_text(title, FONT_TITLE, SCREEN_W - MARGIN - x);
+    String t = fit_text(T(title.c_str()), FONT_TITLE, SCREEN_W - MARGIN - x);
     draw_text(x, TITLE_Y - (subtitle.isEmpty() ? 0 : 12), t.c_str(), FONT_TITLE);
-    if (!subtitle.isEmpty()) draw_text(x, TITLE_Y + 16, fit_text(subtitle, FONT_SMALL, SCREEN_W - MARGIN - x).c_str(), FONT_SMALL);
+    if (!subtitle.isEmpty())
+        draw_text(x, TITLE_Y + 16, fit_text(T(subtitle.c_str()), FONT_SMALL, SCREEN_W - MARGIN - x).c_str(), FONT_SMALL);
 #else
-    String t = fit_text(title, FONT_TITLE, SCREEN_W - 2 * MARGIN);
+    String t = fit_text(T(title.c_str()), FONT_TITLE, SCREEN_W - 2 * MARGIN);
     draw_text(MARGIN, TITLE_Y - (subtitle.isEmpty() ? 0 : 4), t.c_str(), FONT_TITLE);
     if (!subtitle.isEmpty())
-        draw_text(MARGIN, TITLE_Y + 10, fit_text(subtitle, FONT_SMALL, SCREEN_W - 2 * MARGIN).c_str(), FONT_SMALL);
+        draw_text(MARGIN, TITLE_Y + 10, fit_text(T(subtitle.c_str()), FONT_SMALL, SCREEN_W - 2 * MARGIN).c_str(), FONT_SMALL);
 #endif
 }
 
@@ -296,7 +297,7 @@ void ListView::draw()
 {
     GFXcanvas1 &g = gfx();
     if (items.empty()) {
-        draw_paragraph(MARGIN, top + 20, SCREEN_W - 2 * MARGIN, empty_text, FONT_BODY, bottom);
+        draw_paragraph(MARGIN, top + 20, SCREEN_W - 2 * MARGIN, T(empty_text.c_str()), FONT_BODY, bottom);
         return;
     }
     bool two_lines = false;
@@ -463,17 +464,27 @@ int section_header_height()
 int draw_section_header(int y, const String &label, const String &right)
 {
     GFXcanvas1 &g = gfx();
-    String upper = label;
-    upper.toUpperCase();
+    // Capitals, ä -> Ä and the like included (ß stays)
+    String upper = T(label.c_str());
+    for (size_t i = 0; i < upper.length(); i++) {
+        uint8_t c = upper[i];
+        if (c < 0x80) upper.setCharAt(i, toupper(c));
+        else if (c == 0xC3 && i + 1 < upper.length()) {
+            uint8_t next = upper[i + 1];
+            if (next >= 0xA0 && next <= 0xBE && next != 0xB7) upper.setCharAt(i + 1, next - 0x20);
+            i++;
+        }
+    }
 #if SCREEN_H >= 400
     // Spaced-out capitals (drawn twice, a pixel apart, to make them bolder), a note on
     // the right, a rule below
     int base = y + 18;
     int x = MARGIN;
-    for (size_t i = 0; i < upper.length(); i++) {
-        char ch[2] = {upper[i], 0};
-        draw_text(x + 1, base, ch, FONT_SMALL);
-        x = draw_text(x, base, ch, FONT_SMALL) + 4;
+    for (size_t i = 0; i < upper.length();) {
+        String ch = upper.substring(i, i + utf8_char_length(upper[i]));
+        draw_text(x + 1, base, ch.c_str(), FONT_SMALL);
+        x = draw_text(x, base, ch.c_str(), FONT_SMALL) + 4;
+        i += ch.length();
     }
     int line_y = y + 25;
 #else
@@ -482,7 +493,7 @@ int draw_section_header(int y, const String &label, const String &right)
     int line_y = y + 12;
 #endif
     if (!right.isEmpty()) {
-        String r = fit_text(right, FONT_SMALL, SCREEN_W - MARGIN - x - 16);
+        String r = fit_text(T(right.c_str()), FONT_SMALL, SCREEN_W - MARGIN - x - 16);
         draw_text(SCREEN_W - MARGIN - text_width(r.c_str(), FONT_SMALL), base, r.c_str(), FONT_SMALL);
     }
     g.drawFastHLine(MARGIN, line_y, SCREEN_W - 2 * MARGIN, INK);
@@ -518,12 +529,12 @@ void TextView::add(const String &para, Font font)
 void TextView::add_header(const String &label, const String &right)
 {
     if (!entries.empty()) add_space(SECTION_GAP);
-    push(HEADER, label + '\t' + right);
+    push(HEADER, label + '\t' + right);   // translated when drawn
 }
 
 void TextView::add_field(const String &label, const String &value)
 {
-    add(label, FONT_SMALL);
+    add(T(label.c_str()), FONT_SMALL);
     add(value);
     add_space(FIELD_GAP);
 }

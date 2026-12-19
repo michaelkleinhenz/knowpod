@@ -8,6 +8,7 @@
 #include "net/wifi.h"
 #include "hw/clock.h"
 #include "store/config.h"
+#include "i18n.h"
 
 #ifndef FW_VERSION
 #define FW_VERSION "0.0.0-dev"
@@ -107,7 +108,7 @@ FirmwareOffer ota_check()
 {
     FirmwareOffer o;
     if (!wifi_connect()) {
-        o.error = config_wifi().empty() ? "Set up Wi-Fi first." : "No Wi-Fi network in range.";
+        o.error = T(config_wifi().empty() ? "Set up Wi-Fi first." : "No Wi-Fi network in range.");
         return o;
     }
     HttpResponse r = get(MANIFEST_URL, CHECK_TIMEOUT_MS);
@@ -116,7 +117,7 @@ FirmwareOffer ota_check()
     } else if (r.status == 200) {
         JsonDocument doc;
         if (deserializeJson(doc, r.body)) {
-            o.error = "The release's firmware.json can't be read.";
+            o.error = T("The release's firmware.json can't be read.");
             return o;
         }
         o.ok = true;
@@ -135,7 +136,7 @@ FirmwareOffer ota_check()
     } else if (r.status < 0) {
         o.error = r.body;
     } else {
-        o.error = "GitHub answered HTTP " + String(r.status) + ".";
+        o.error = TF("GitHub answered HTTP %1.", String(r.status));
     }
 
     if (o.ok) {
@@ -180,20 +181,20 @@ static String hex(const uint8_t *b, size_t n)
 bool ota_install(const FirmwareOffer &offer, const std::function<void(int)> &progress, String &error)
 {
     if (!offer.newer || offer.url.isEmpty()) {
-        error = "No newer firmware.";
+        error = T("No newer firmware.");
         return false;
     }
     const esp_partition_t *target = esp_ota_get_next_update_partition(nullptr);
     if (!target || offer.size > target->size) {
-        error = "The firmware doesn't fit this device's app partition.";
+        error = T("The firmware doesn't fit this device's app partition.");
         return false;
     }
     if (!wifi_connect()) {
-        error = "No Wi-Fi network in range.";
+        error = T("No Wi-Fi network in range.");
         return false;
     }
     if (!Update.begin(offer.size, U_FLASH)) {
-        error = String("Cannot start the update: ") + Update.errorString();
+        error = T("Cannot start the update: ") + String(Update.errorString());
         return false;
     }
 
@@ -205,11 +206,11 @@ bool ota_install(const FirmwareOffer &offer, const std::function<void(int)> &pro
     String write_error;
     auto sink = [&](const uint8_t *data, size_t len) {
         if (written + len > offer.size) {
-            write_error = "The download is larger than announced.";
+            write_error = T("The download is larger than announced.");
             return false;
         }
         if (Update.write(const_cast<uint8_t *>(data), len) != len) {
-            write_error = String("Writing to flash failed: ") + Update.errorString();
+            write_error = T("Writing to flash failed: ") + String(Update.errorString());
             return false;
         }
         mbedtls_sha256_update(&sha, data, len);
@@ -231,13 +232,13 @@ bool ota_install(const FirmwareOffer &offer, const std::function<void(int)> &pro
     mbedtls_sha256_free(&sha);
 
     if (r.status != 200) {
-        error = r.status < 0 ? r.body : "Download failed (HTTP " + String(r.status) + ").";
+        error = r.status < 0 ? r.body : TF("Download failed (HTTP %1).", String(r.status));
     } else if (!write_error.isEmpty()) {
         error = write_error;
     } else if (!r.complete || written != offer.size) {
-        error = "The download broke off at " + String(written * 100 / offer.size) + " %. Try again.";
+        error = TF("The download broke off at %1 %. Try again.", String(written * 100 / offer.size));
     } else if (hex(digest, sizeof(digest)) != offer.sha256) {
-        error = "The download is damaged (checksum mismatch). Try again.";
+        error = T("The download is damaged (checksum mismatch). Try again.");
     }
     if (!error.isEmpty()) {
         Update.abort();
@@ -246,7 +247,7 @@ bool ota_install(const FirmwareOffer &offer, const std::function<void(int)> &pro
     }
     // Checks the image and makes its partition the one to boot
     if (!Update.end(false)) {
-        error = String("The firmware was rejected: ") + Update.errorString();
+        error = T("The firmware was rejected: ") + String(Update.errorString());
         Serial.printf("[ota] %s\n", error.c_str());
         return false;
     }

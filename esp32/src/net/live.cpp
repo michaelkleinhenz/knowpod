@@ -26,6 +26,7 @@ const char *live_state_label(LiveState state)
 #include "proc/worker.h"
 #include "store/config.h"
 #include "store/recordings.h"
+#include "i18n.h"
 
 #define LIVE_STACK          12288
 #define RING_SECONDS        64                      // audio kept while the connection is down
@@ -156,7 +157,7 @@ public:
     {
         close();
         int scheme_end = url.indexOf("://");
-        if (scheme_end < 0) { error = "Invalid backend URL"; return -1; }
+        if (scheme_end < 0) { error = T("Invalid backend URL"); return -1; }
         bool https = url.startsWith("https");
         int host_start = scheme_end + 3;
         int path_start = url.indexOf('/', host_start);
@@ -179,7 +180,7 @@ public:
         }
         client->setTimeout(CONNECT_TIMEOUT_MS / 1000);
         if (!client->connect(host.c_str(), port, CONNECT_TIMEOUT_MS)) {
-            error = "Cannot reach " + host;
+            error = TF("Cannot reach %1", host);
             client.reset();
             return -1;
         }
@@ -193,7 +194,7 @@ public:
         req += "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
                "Sec-WebSocket-Key: " + key + "\r\nAuthorization: Bearer " + token + "\r\n\r\n";
         if (!write_all((const uint8_t *)req.c_str(), req.length())) {
-            error = "Connection lost";
+            error = T("Connection lost");
             close();
             return -1;
         }
@@ -201,7 +202,7 @@ public:
         uint32_t deadline = millis() + CONNECT_TIMEOUT_MS;
         String line;
         if (!read_line(line, deadline)) {
-            error = "No answer from the backend";
+            error = T("No answer from the backend");
             close();
             return -1;
         }
@@ -470,7 +471,7 @@ static void live_task(void *)
             }
             String error;
             int status = -1;
-            if (!wifi_connect(8000)) error = config_wifi().empty() ? "No Wi-Fi set up" : "No Wi-Fi";
+            if (!wifi_connect(8000)) error = T(config_wifi().empty() ? "No Wi-Fi set up" : "No Wi-Fi");
             else status = ws->connect(url, token, error);
             if (status == 101) {
                 ever_connected = true;
@@ -479,7 +480,7 @@ static void live_task(void *)
             } else if (status == 503 || status == 404 || status == 401 || status == 403) {
                 unavailable = true;
                 complete = false;
-                set_state(LIVE_UNAVAILABLE, status == 401 ? "Device not signed in" : "Not offered by the server");
+                set_state(LIVE_UNAVAILABLE, T(status == 401 ? "Device not signed in" : "Not offered by the server"));
             } else {
                 next_try = millis() + retry_ms;
                 retry_ms = min<uint32_t>(retry_ms * 2, RETRY_MAX_MS);
@@ -515,14 +516,14 @@ static void live_task(void *)
         while (ws->poll(msg, closed)) {
             bool failed = false;
             handle_message(msg, done, failed);
-            if (failed) set_state(LIVE_OFFLINE, "Server error");
+            if (failed) set_state(LIVE_OFFLINE, T("Server error"));
             idle = false;
         }
         if (closed) {
             ws->close();
             if (!done) {
                 next_try = millis() + RETRY_MIN_MS;
-                set_state(LIVE_OFFLINE, "Connection lost");
+                set_state(LIVE_OFFLINE, T("Connection lost"));
             }
             continue;
         }

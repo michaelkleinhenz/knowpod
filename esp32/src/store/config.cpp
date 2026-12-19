@@ -1,6 +1,7 @@
 #include "config.h"
 #include <esp_random.h>
 #include <algorithm>
+#include "i18n.h"
 
 #define CONFIG_PATH      "/config.json"
 #define LEGACY_WIFI_PATH "/wifi.txt"
@@ -19,7 +20,8 @@ static const char DEFAULT_CONFIG[] = R"json({
   "web_enabled": true,
   "web_password": "",
   "live": true,
-  "flip_screen": false
+  "flip_screen": false,
+  "language": "en"
 })json";
 
 static fs::FS *config_fs = nullptr;
@@ -83,6 +85,8 @@ bool config_load(fs::FS &fs)
             Serial.println("Created default " CONFIG_PATH);
     }
 
+    i18n_set_language(language_from_code(config_language()));
+
     if (config_backend_token().isEmpty())
         Serial.println("No backend token: add it to \"backend\": \"token\" in " CONFIG_PATH);
     if (doc["wifi"].size() == 0)
@@ -112,6 +116,7 @@ bool config_replace(const String &json, String &error)
     }
     Lock lock;
     doc = parsed;
+    i18n_set_language(language_from_code(config_language()));
     return save_locked();
 }
 
@@ -133,6 +138,7 @@ bool config_bluetooth_enabled()      { Lock l; return doc["bluetooth"] | true; }
 String config_backend_token()        { Lock l; return doc["backend"]["token"] | ""; }
 bool config_live_enabled()           { Lock l; return doc["live"] | true; }
 bool config_flip_screen()            { Lock l; return doc["flip_screen"] | false; }
+String config_language()             { Lock l; return doc["language"] | "en"; }
 bool config_backend_enabled()        { return !config_backend_url().isEmpty() && !config_backend_token().isEmpty(); }
 
 String config_backend_url()
@@ -177,6 +183,14 @@ void config_set_bluetooth_enabled(bool on)           { Lock l; doc["bluetooth"] 
 
 void config_set_live_enabled(bool on)                { Lock l; doc["live"] = on; save_locked(); }
 void config_set_flip_screen(bool on)                 { Lock l; doc["flip_screen"] = on; save_locked(); }
+
+void config_set_language(const String &code)
+{
+    Lock lock;
+    doc["language"] = code;
+    save_locked();
+    i18n_set_language(language_from_code(code));
+}
 
 void config_add_wifi(const WifiNetwork &network)
 {

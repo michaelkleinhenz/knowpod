@@ -27,7 +27,8 @@
 //   "web_password": "",        generated when web access is first enabled
 //   "live": true,              stream recordings to the backend while recording for a live
 //                              transcript and summary on the screen (boards with PSRAM)
-//   "flip_screen": false       picture upside down (boards that can be held either way)
+//   "flip_screen": false,      picture upside down (boards that can be held either way)
+//   "language": "en"           language of the screens: "en" or "de"
 // }
 //
 // All functions are thread-safe.
@@ -57,6 +58,7 @@ String config_backend_token();
 bool config_backend_enabled();           // url and token set
 bool config_live_enabled();
 bool config_flip_screen();
+String config_language();                // "en", "de"
 
 void config_set_sound_cues(bool on);
 void config_set_sleep_minutes(int minutes);
@@ -71,3 +73,4 @@ void config_set_backend(const String &url, const String &token, const String &ac
 String config_backend_account();
 void config_set_live_enabled(bool on);
 void config_set_flip_screen(bool on);
+void config_set_language(const String &code);   // also switches the screens to it
