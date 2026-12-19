@@ -51,9 +51,12 @@ type RealtimeSpeech interface {
 	OpenRealtime(ctx context.Context, apiKey, language string) (elevenlabs.RealtimeSession, error)
 }
 
-// LiveSummarizer keeps the running summary and says which speech key to use.
+// LiveSummarizer keeps the running summary and says which speech key and language to use.
 type LiveSummarizer interface {
 	LiveTranscriptionKey(ctx context.Context) string
+	// LiveLanguage is the ISO 639-1 code live transcripts of the owner's recordings are
+	// made in, or "" to let the speech model detect it.
+	LiveLanguage(ctx context.Context, ownerID string) string
 	LiveSummaryEvery(ctx context.Context) (time.Duration, bool)
 	LiveSummary(ctx context.Context, ownerID string, prev *recording.Summary, transcript string, summarized int) (*recording.Summary, error)
 }
@@ -113,7 +116,9 @@ func (s *LiveService) Run(ctx context.Context, dev *device.Device, clientID stri
 		return err
 	}
 
-	stt, err := s.speech.OpenRealtime(ctx, key, "")
+	// The account's language: from the first seconds of audio, often with noise or other
+	// voices around, the realtime model guessed wrong too often (and wrote another script)
+	stt, err := s.speech.OpenRealtime(ctx, key, s.ai.LiveLanguage(ctx, dev.OwnerID))
 	if err != nil {
 		return err
 	}
