@@ -2,6 +2,7 @@
 #include <ArduinoJson.h>
 #include <atomic>
 #include "net/ble.h"
+#include "net/live.h"
 #include "net/web.h"
 #include "net/wifi.h"
 #include "upload.h"
@@ -133,9 +134,10 @@ static bool find_work(RecordingInfo &next, bool &has_file)
         return false;
     }
     std::vector<RecordingInfo> list = recordings_list();
+    String live_id = live_recording_id();  // still sending its end live: upload it after that
     int n = 0;
     for (auto it = list.rbegin(); it != list.rend(); ++it) {
-        if (!worker_needs_upload(*it)) continue;
+        if (!worker_needs_upload(*it) || it->id == live_id) continue;
         if (!n++) next = *it;
         if (it->upload != "done") has_file = true;
     }

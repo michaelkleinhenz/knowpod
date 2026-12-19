@@ -21,6 +21,9 @@ type createUploadRequest struct {
 	RecordedAt  *time.Time `json:"recordedAt,omitempty"`
 	// Highlights marked while recording (offsetMs or at each).
 	Highlights []service.HighlightInput `json:"highlights,omitempty"`
+	// LiveComplete: the whole recording was streamed to a live session (GET /live), whose
+	// transcript and summary the recording takes.
+	LiveComplete bool `json:"liveComplete,omitempty"`
 }
 
 type highlightsRequest struct {
@@ -53,7 +56,7 @@ func (s *Server) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	up, created, err := s.uploads.Create(r.Context(), deviceFrom(r.Context()), service.CreateUploadInput{
 		RecordingID: req.RecordingID, Size: req.Size, SHA256: req.SHA256, RecordedAt: req.RecordedAt,
-		Highlights: req.Highlights,
+		Highlights: req.Highlights, LiveComplete: req.LiveComplete,
 	})
 	if err != nil {
 		s.writeErr(w, err)

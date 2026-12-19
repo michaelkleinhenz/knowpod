@@ -7,7 +7,9 @@
 #include "hw/clock.h"
 #include "hw/epd.h"
 #include "hw/power.h"
+#include "hw/touch.h"
 #include "net/ble.h"
+#include "net/live.h"
 #include "net/web.h"
 #include "net/wifi.h"
 #include "proc/worker.h"
@@ -22,6 +24,12 @@
 //   hold BOOT       start recording                  PWR click   sleep
 //   rocker press while recording: highlight
 //   hold PWR        power off
+//
+// reTerminal Sticky (touch screen, HAS_3KEYS):
+//   tap             open/choose        swipe up/down, Up/Down keys   scroll
+//   swipe right, ‹  back               AI click      open/choose (stop while recording)
+//   hold AI ~1 s    start recording    hold AI 2 s   power off
+//   while recording: Up/Down switch transcript/summary, tap the buttons to highlight/stop
 //
 // 1.54" buttons:
 //   BOOT click      next / stop recording
@@ -46,7 +54,7 @@ void start_recording_from_ui()
 {
     String error;
     if (!sd_ok) error = "No SD card.";
-    else if (!codec_ok) error = "Audio codec not available.";
+    else if (!codec_ok) error = "Microphone not available.";
     else if (recorder_active()) error = "The microphone is busy.";
     if (error.isEmpty() && session_start(error)) {
         ui_push(make_recording());
@@ -66,13 +74,28 @@ static void stop_recording(const String &reason = String())
     body += "Highlights: " + String(info.highlights) + "\n\n";
     // Without Wi-Fi, a paired knowpod app takes the recording over Bluetooth and uploads it
     bool via_app = config_bluetooth_enabled() && ble_paired_count() > 0;
-    body += !config_backend_enabled() || (config_wifi().empty() && !via_app)
-                ? "Add Wi-Fi and the backend token to config.json to upload it to knowpod."
-                : "It is uploaded to knowpod when Wi-Fi is available (or through the paired app); "
-                  "the transcript and summary appear there.";
+#ifdef HAS_TOUCH
+    const char *setup = "Set up Wi-Fi and sign in (Settings) to upload it to KnowPod.";
+#else
+    const char *setup = "Add Wi-Fi and the backend token to config.json to upload it to knowpod.";
+#endif
+    LiveView live = live_view();
+    if (!config_backend_enabled() || (config_wifi().empty() && !via_app))
+        body += setup;
+    else if (live_busy() && !live.transcript.isEmpty())
+        body += "The live transcript and summary become the note's; the audio is uploaded "
+                "to KnowPod too.";
+    else
+        body += "It is uploaded to knowpod when Wi-Fi is available (or through the paired app); "
+                "the transcript and summary appear there.";
 
     ui_replace(make_message(reason.isEmpty() ? "Saved" : "Recording stopped", body, false, SAVED_HOME_MS));
     ui_dirty(true);  // the recording screen changed many times
+}
+
+void stop_recording_from_ui()
+{
+    if (session_active()) stop_recording();
 }
 
 // ============================================================
@@ -86,11 +109,11 @@ static void power_off_now()
 #if SCREEN_H >= 400
     draw_logo(SCREEN_W / 2, SCREEN_H / 2 - 50, 72);
     draw_text_centered(SCREEN_H / 2 + 20, "Powered off", FONT_BODY);
-    draw_text_centered(SCREEN_H / 2 + 60, "Hold PWR to switch on", FONT_SMALL);
+    draw_text_centered(SCREEN_H / 2 + 60, POWER_ON_HINT, FONT_SMALL);
 #else
     draw_logo(SCREEN_W / 2, SCREEN_H / 2 - 20, 28);
     draw_text_centered(SCREEN_H / 2 + 14, "Powered off", FONT_BODY);
-    draw_text_centered(SCREEN_H / 2 + 30, "Hold PWR to turn on", FONT_SMALL);
+    draw_text_centered(SCREEN_H / 2 + 30, POWER_ON_HINT, FONT_SMALL);
 #endif
     display_update(true);
     web_stop();
@@ -122,6 +145,18 @@ static void enter_deep_sleep()
     rtc_gpio_pulldown_en((gpio_num_t)PIN_KEY_PWR);
     rtc_gpio_pullup_dis((gpio_num_t)PIN_KEY_PWR);
     esp_sleep_enable_ext0_wakeup((gpio_num_t)PIN_KEY_PWR, 1);
+#elif defined(HAS_3KEYS)
+    static const gpio_num_t WAKE_PINS[] = {
+        (gpio_num_t)PIN_KEY_UP, (gpio_num_t)PIN_KEY_OK, (gpio_num_t)PIN_KEY_DOWN};
+    // The press that sent us to sleep must be over, or it wakes the board at once
+    for (gpio_num_t pin : WAKE_PINS) while (digitalRead(pin) == LOW) delay(10);
+    uint64_t mask = 0;
+    for (gpio_num_t pin : WAKE_PINS) {
+        rtc_gpio_pullup_en(pin);
+        rtc_gpio_pulldown_dis(pin);
+        mask |= 1ULL << pin;
+    }
+    esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
 #else
     // 1.54": only PWR is on an LP GPIO that can wake the C6 (active low)
     while (digitalRead(PIN_KEY_PWR) == LOW) delay(10);  // the press that sent us to sleep
@@ -135,6 +170,10 @@ static void enter_deep_sleep()
     // The board stays powered in deep sleep: nothing else may keep drawing current
     audio_sleep();
     epd_power_off();
+    touch_sleep();
+#ifdef BOARD_STICKY_397
+    power_hold_in_sleep();
+#endif
     Serial.flush();
     esp_deep_sleep_start();
 }
@@ -148,7 +187,7 @@ static bool may_sleep()
     // An app reading recordings over Bluetooth, or one being paired, needs the device awake;
     // so does one that may still come for the recordings offered without Wi-Fi
     if (ble_connected() || ble_pairing() || ble_offering()) return false;
-    return !session_active() && !recorder_active() && !worker_busy();
+    return !session_active() && !recorder_active() && !worker_busy() && !live_busy();
 }
 
 // Most of the time the device only shows a screen and waits for a button: the
@@ -157,7 +196,7 @@ static bool may_sleep()
 // through screens) runs at the full clock.
 static void update_cpu_clock()
 {
-    bool busy = session_active() || recorder_active() || worker_busy() || wifi_on() || ble_connected() ||
+    bool busy = session_active() || recorder_active() || worker_busy() || wifi_on() || ble_connected() || live_busy() ||
                 web_active() || millis() - last_activity < CPU_IDLE_MS;
     uint32_t mhz = busy ? cpu_full_mhz : min<uint32_t>(CPU_IDLE_MHZ, cpu_full_mhz);
     if (getCpuFrequencyMhz() != mhz) setCpuFrequencyMhz(mhz);
@@ -191,6 +230,7 @@ static void handle_event(const ButtonEvent &ev)
     if (session_active()) {
         if (ev.id == BTN_BOOT && ev.action == BTN_CLICK) stop_recording();
         else if (ev.id == BTN_OK && ev.action == BTN_CLICK) { session_highlight(); ui_dirty(); }
+        else if (ev.id == BTN_UP || ev.id == BTN_DOWN) { if (Screen *top = ui_top()) top->on_button(ev); }  // live view
         return;
     }
 
@@ -204,6 +244,26 @@ static void handle_event(const ButtonEvent &ev)
     bool back = (ev.id == BTN_BOOT && ev.action == BTN_CLICK) || (ev.id == BTN_OK && ev.action == BTN_LONG);
     if (back) top->on_back();
     else top->on_button(ev);
+
+#elif defined(HAS_3KEYS)
+    // ── reTerminal Sticky (AI + Up/Down; the touch screen does the rest) ──
+    if (ev.id == BTN_OK && ev.action == BTN_VLONG) {
+        power_off_now();
+        return;
+    }
+
+    if (session_active()) {
+        if (ev.id == BTN_OK && ev.action == BTN_CLICK) stop_recording();
+        else if (Screen *top = ui_top()) top->on_button(ev);  // Up/Down: transcript or summary
+        return;
+    }
+
+    if (ev.id == BTN_OK && ev.action == BTN_LONG) {
+        if (!recorder_active()) start_recording_from_ui();
+        return;
+    }
+
+    if (Screen *top = ui_top()) top->on_button(ev);
 
 #else
     // ── 1.54" (BOOT + PWR) ─────────────────────────────────────
@@ -237,6 +297,36 @@ static void handle_event(const ButtonEvent &ev)
 #endif
 }
 
+static void handle_touch(const TouchEvent &ev)
+{
+    Serial.printf("Touch %s at %d,%d\n", touch_gesture_name(ev.gesture), ev.x, ev.y);
+    last_activity = millis();
+    Screen *top = ui_top();
+    if (!top) return;
+    if (session_active()) {
+        top->on_touch(ev);  // the recording screen's buttons; no going back while recording
+        return;
+    }
+    if (ev.gesture == TOUCH_TAP && back_zone(ev.x, ev.y)) {
+        top->on_back();
+        return;
+    }
+    if (top->on_touch(ev)) return;
+    switch (ev.gesture) {
+    case TOUCH_SWIPE_RIGHT:
+        if (!ui_is_root()) top->on_back();
+        break;
+    case TOUCH_SWIPE_UP:
+        top->on_button({BTN_DOWN, BTN_CLICK});
+        break;
+    case TOUCH_SWIPE_DOWN:
+        top->on_button({BTN_UP, BTN_CLICK});
+        break;
+    default:
+        break;
+    }
+}
+
 // ============================================================
 // Entry points
 // ============================================================
@@ -247,6 +337,8 @@ void app_begin(bool sd, bool codec)
     codec_ok = codec;
     last_activity = millis();
     cpu_full_mhz = getCpuFrequencyMhz();
+    display_set_flipped(config_flip_screen());
+    touch_set_flipped(config_flip_screen());
     display_begin();
     ui_push(make_home());
     ui_render(true);
@@ -268,6 +360,8 @@ void app_loop()
     debug_stage = "buttons";
     ButtonEvent ev;
     while (buttons_get(ev)) handle_event(ev);
+    TouchEvent tev;
+    while (touch_get(tev)) handle_touch(tev);
     debug_stage = "cpu clock";
     update_cpu_clock();
 

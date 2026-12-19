@@ -119,6 +119,16 @@ type NoteVersionRepository interface {
 	DeleteByNote(ctx context.Context, noteID string) error
 }
 
+// LiveRepository keeps the transcripts of live sessions until their recordings are uploaded.
+// Lookups of missing documents return domain.ErrNotFound.
+type LiveRepository interface {
+	// Get returns the live session of the device's recording.
+	Get(ctx context.Context, deviceID, clientID string) (*recording.Live, error)
+	// Save creates or replaces the live session (by its ID).
+	Save(ctx context.Context, l *recording.Live) error
+	Delete(ctx context.Context, id string) error
+}
+
 // DeviceRepository persists devices. Lookups of missing documents return domain.ErrNotFound.
 type DeviceRepository interface {
 	Create(ctx context.Context, d *device.Device) error

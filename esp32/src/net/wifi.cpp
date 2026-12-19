@@ -1,6 +1,7 @@
 #include "wifi.h"
 #include <WiFi.h>
 #include <set>
+#include <algorithm>
 #include "hw/clock.h"
 #include "net/ble.h"
 #include "store/config.h"
@@ -77,6 +78,70 @@ bool wifi_connect(uint32_t timeout_ms)
     }
     xSemaphoreGive(mutex);
     if (!ok) ble_yield(false);
+    return ok;
+}
+
+std::vector<WifiScanResult> wifi_scan()
+{
+    std::vector<WifiScanResult> out;
+    if (ble_connected() || ble_pairing()) return out;
+    ble_out_of_the_way();
+    xSemaphoreTake(mutex, portMAX_DELAY);
+    bool was_off = WiFi.getMode() == WIFI_OFF;
+    if (was_off) WiFi.mode(WIFI_STA);
+    int found = WiFi.scanNetworks();
+    for (int i = 0; i < found; i++) {
+        String ssid = WiFi.SSID(i);
+        if (ssid.isEmpty()) continue;
+        bool dup = false;
+        for (WifiScanResult &r : out) {
+            if (r.ssid != ssid) continue;
+            r.rssi = max(r.rssi, (int)WiFi.RSSI(i));
+            dup = true;
+        }
+        if (!dup) out.push_back({ssid, (int)WiFi.RSSI(i), WiFi.encryptionType(i) != WIFI_AUTH_OPEN});
+    }
+    WiFi.scanDelete();
+    if (was_off && !held) WiFi.mode(WIFI_OFF);
+    xSemaphoreGive(mutex);
+    if (WiFi.getMode() == WIFI_OFF) ble_yield(false);
+    std::sort(out.begin(), out.end(), [](const WifiScanResult &a, const WifiScanResult &b) { return a.rssi > b.rssi; });
+    return out;
+}
+
+bool wifi_try(const String &ssid, const String &password, String &error)
+{
+    if (ble_connected() || ble_pairing()) {
+        error = "Bluetooth is busy (an app is connected).";
+        return false;
+    }
+    ble_out_of_the_way();
+    xSemaphoreTake(mutex, portMAX_DELAY);
+    WiFi.mode(WIFI_STA);
+    WiFi.setSleep(true);
+    if (WiFi.status() == WL_CONNECTED) WiFi.disconnect();
+    Serial.printf("Wi-Fi: trying \"%s\" ...\n", ssid.c_str());
+    WiFi.begin(ssid.c_str(), password.c_str());
+    uint32_t start = millis();
+    wl_status_t st = WL_IDLE_STATUS;
+    while (millis() - start < 15000) {
+        st = WiFi.status();
+        if (st == WL_CONNECTED || (st == WL_CONNECT_FAILED && millis() - start > 1000)) break;
+        delay(100);
+    }
+    bool ok = st == WL_CONNECTED;
+    if (ok) {
+        Serial.printf("Wi-Fi connected to \"%s\", IP %s\n", ssid.c_str(), WiFi.localIP().toString().c_str());
+        clock_start_ntp();
+    } else {
+        error = st == WL_CONNECT_FAILED ? "The network refused the connection. Is the password right?"
+              : st == WL_NO_SSID_AVAIL  ? "The network is out of range."
+                                        : "The network did not answer.";
+        WiFi.disconnect();
+        if (!held) WiFi.mode(WIFI_OFF);
+    }
+    xSemaphoreGive(mutex);
+    if (!ok && WiFi.getMode() == WIFI_OFF) ble_yield(false);
     return ok;
 }
 

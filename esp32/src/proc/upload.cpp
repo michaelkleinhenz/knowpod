@@ -5,7 +5,7 @@
 #include "store/recordings.h"
 
 // Resumable upload to a knowpod-service backend (openapi.yaml, "Device uploads"):
-//   POST  /uploads            {recordingId, size, sha256, recordedAt, highlights}
+//   POST  /uploads            {recordingId, size, sha256, recordedAt, highlights, liveComplete}
 //                                                                     -> uploadId, offset
 //   PATCH /uploads/{uploadId} Upload-Offset + chunk                   -> new offset, status
 //   PUT   /uploads/{uploadId}/highlights                              (recordings uploaded
@@ -135,6 +135,8 @@ Step upload_next(const String &id, JsonDocument &meta, int &percent, const Uploa
             req["recordedAt"] = iso;
         }
         add_highlights(req, meta);
+        // The backend got the whole recording live: the note takes that transcript and summary
+        if (meta["live"] == "complete") req["liveComplete"] = true;
         HttpResponse r = http_request(base + "/uploads", "POST", auth_headers(), "application/json",
                                       measureJson(req), [&](Print &out) {
                                           serializeJson(req, out);

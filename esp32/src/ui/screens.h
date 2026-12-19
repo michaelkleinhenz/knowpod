@@ -11,6 +11,13 @@ Screen *make_detail(const String &id);
 Screen *make_settings();
 Screen *make_recording();                       // recording in progress
 Screen *make_sleep();                           // shown during deep sleep
+#ifdef HAS_TOUCH
+Screen *make_wifi();                            // pick a network, enter its password
+Screen *make_account();                         // KnowPod server and sign-in
+// On-screen keyboard; `on_done` gets the text after the keyboard closed itself.
+Screen *make_keyboard(const String &title, const String &initial, bool password,
+                      std::function<void(const String &)> on_done);
+#endif
 
 // With `home_after_ms`, the message returns to the home screen by itself.
 Screen *make_message(const String &title, const String &body, bool markdown = false,

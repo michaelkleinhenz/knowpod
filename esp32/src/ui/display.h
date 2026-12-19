@@ -6,9 +6,10 @@
 #include "board.h"
 
 // Portrait drawing surface on top of the e-paper driver. Text is UTF-8;
-// the fonts cover Latin-1 and Latin Extended-A.
+// the fonts cover Latin-1 and Latin Extended-A (Latin-1 only on the Sticky, whose
+// light Free Universal fonts have no more).
 
-#if defined(BOARD_EPAPER_397)
+#if defined(SCREEN_LARGE)
 #define SCREEN_W  480
 #define SCREEN_H  800
 #elif defined(BOARD_EPAPER_154)
@@ -25,6 +26,7 @@ enum Font : uint8_t {
     FONT_BOLD,
     FONT_TITLE,
     FONT_DIGITS,  // big numbers (0-9 : . only)
+    FONT_MEDIUM,  // list items and buttons (bold on most boards, light on the Sticky)
 };
 
 void display_begin();
@@ -43,4 +45,8 @@ void draw_logo(int cx, int cy, int mark = 56);
 std::vector<String> wrap_text(const String &text, Font font, int width);
 
 void display_update(bool clean = false, bool auto_clean = true);
+
+// Turns the picture upside down (boards whose screen can be read either way up)
+void display_set_flipped(bool flipped);
+bool display_flipped();
 

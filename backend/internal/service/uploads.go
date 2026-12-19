@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io"
+	"log/slog"
 	"os"
 	"regexp"
 	"strings"
@@ -38,6 +39,11 @@ type UploadService struct {
 	// OnReceived is called after a recording has been completely received, e.g. to wake the
 	// background worker. Optional.
 	OnReceived func()
+	// Live keeps the transcripts of live sessions; a new upload takes its recording's.
+	// Optional.
+	Live ports.LiveRepository
+	// Log is optional.
+	Log *slog.Logger
 	// Striped locks serialise appends per recording without an unbounded lock map.
 	locks [64]sync.Mutex
 }
@@ -63,6 +69,9 @@ type CreateUploadInput struct {
 	// Highlights marked while recording; optional. Sent again with a repeated create, they
 	// replace the stored ones.
 	Highlights []HighlightInput
+	// LiveComplete says the device streamed the whole recording to a live session: the
+	// recording then takes the live transcript and summary instead of being transcribed.
+	LiveComplete bool
 }
 
 // Create starts an upload, or returns the existing one when the device already created an
@@ -103,6 +112,11 @@ func (s *UploadService) Create(ctx context.Context, dev *device.Device, in Creat
 		Size: in.Size, SHA256: in.SHA256, RecordedAt: in.RecordedAt, Highlights: highlights,
 		NotBefore: now, CreatedAt: now, UpdatedAt: now,
 	}
+	log := s.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	liveID := takeLive(ctx, s.Live, rec, in.LiveComplete, log)
 	if err := s.recs.Create(ctx, rec); err != nil {
 		if errors.Is(err, errDuplicate) {
 			// Lost a race against a concurrent create of the same recording.
@@ -114,6 +128,11 @@ func (s *UploadService) Create(ctx context.Context, dev *device.Device, in Creat
 			return up, false, err
 		}
 		return nil, false, err
+	}
+	if liveID != "" {
+		if err := s.Live.Delete(ctx, liveID); err != nil {
+			log.Warn("delete live session", "recording", rec.ID, "err", err)
+		}
 	}
 	return &Upload{Recording: rec}, true, nil
 }

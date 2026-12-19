@@ -3,9 +3,13 @@
 #include <Wire.h>
 #include <sys/time.h>
 #include <esp_sntp.h>
+#ifdef BOARD_STICKY_397
+#include <SensorPCF8563.hpp>
+static SensorPCF8563 rtc;
+#else
 #include <SensorPCF85063.hpp>
-
 static SensorPCF85063 rtc;
+#endif
 static bool rtc_ok = false;
 static bool valid = false;
 static String tz;

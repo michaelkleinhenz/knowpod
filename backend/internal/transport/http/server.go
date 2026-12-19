@@ -69,6 +69,7 @@ type Server struct {
 	personalBackup *service.PersonalBackupService
 	// assistant runs the users' own AI models on their notes.
 	assistant *service.AssistantService
+	live      *service.LiveService
 	version   string
 	now       func() time.Time
 }
@@ -116,6 +117,8 @@ type Deps struct {
 	PersonalBackup *service.PersonalBackupService
 	// Assistant is optional in tests that don't use it.
 	Assistant *service.AssistantService
+	// Live is optional in tests that don't use it; without it live sessions are off.
+	Live *service.LiveService
 	// Version is the app version, reported by the MCP server.
 	Version string
 }
@@ -131,7 +134,7 @@ func NewServer(d Deps) *Server {
 		manual: d.Manual, actions: d.Actions, objects: d.Objects, pocket: d.Pocket, ai: d.AI, themes: d.Themes,
 		labels: d.Labels, folders: d.Folders, remarkable: d.Remarkable, notifications: d.Notifications,
 		filters: d.Filters, times: d.Times, calendar: d.Calendar, mcp: d.MCP, oauth: d.OAuth, events: d.Events,
-		email: d.Email, ask: d.Ask, briefings: d.Briefings, backup: d.Backup, personalBackup: d.PersonalBackup, assistant: d.Assistant, version: cmp.Or(d.Version, "dev"),
+		email: d.Email, ask: d.Ask, briefings: d.Briefings, backup: d.Backup, personalBackup: d.PersonalBackup, assistant: d.Assistant, live: d.Live, version: cmp.Or(d.Version, "dev"),
 		now: time.Now,
 	}
 }
@@ -196,6 +199,7 @@ func (s *Server) Router() http.Handler {
 			d.Get("/uploads/{id}", s.handleGetUpload)
 			d.Patch("/uploads/{id}", s.handleAppendUpload)
 			d.Put("/uploads/{id}/highlights", s.handleSetHighlights)
+			d.Get("/live", s.handleLive)
 		})
 
 		// --- webhooks from external services (authenticated by their signatures) ---

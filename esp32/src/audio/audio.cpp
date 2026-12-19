@@ -2,7 +2,9 @@
 #include <Wire.h>
 #include <esp_heap_caps.h>
 #include "board.h"
+#ifndef MIC_PDM
 #include "es8311.h"
+#endif
 #ifdef EXIO_PA_CTRL
 #include "hw/exio.h"
 #endif
@@ -23,8 +25,12 @@ extern "C" {
 #define CODEC_WAKE_MS    50      // the codec's references settle before the first samples
 
 I2SClass i2s;
-static es8311_handle_t codec = nullptr;
-static bool codec_awake = false;
+static void (*audio_tap)(const int16_t *pcm, size_t samples) = nullptr;
+
+void audio_set_tap(void (*tap)(const int16_t *pcm, size_t samples))
+{
+    audio_tap = tap;
+}
 
 // ============================================================
 // Codec & I2S
@@ -32,6 +38,67 @@ static bool codec_awake = false;
 
 static bool rec_stream_init();
 static void log_heap(const char *when);
+
+#ifdef MIC_PDM
+// ============================================================
+// PDM microphone (no codec, no speaker: cues sound on the buzzer)
+// ============================================================
+
+#define MIC_WAKE_MS  60   // the PDM filter settles before the first samples are used
+
+
+bool audio_begin()
+{
+    pinMode(PIN_MIC_EN, OUTPUT);
+    digitalWrite(PIN_MIC_EN, LOW);
+    if (!rec_stream_init()) Serial.println("Failed to allocate recording buffer");
+    log_heap("after audio setup");
+    bool ok = audio_i2s_begin();
+    audio_sleep();
+    return ok;
+}
+
+bool audio_i2s_begin()
+{
+    digitalWrite(PIN_MIC_EN, HIGH);
+    i2s.end();
+    i2s.setPinsPdmRx(PIN_MIC_CLK, PIN_MIC_DATA);
+    if (!i2s.begin(I2S_MODE_PDM_RX, SAMPLE_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO)) {
+        Serial.println("PDM microphone init FAILED");
+        return false;
+    }
+    delay(MIC_WAKE_MS);
+    int16_t junk[256];
+    for (int i = 0; i < 4; i++) i2s.readBytes((char *)junk, sizeof(junk));
+    return true;
+}
+
+void audio_sleep()
+{
+    i2s.end();
+    digitalWrite(PIN_MIC_EN, LOW);
+}
+
+void speaker_on()  {}
+void speaker_off() {}
+
+// Removes the microphone's DC offset (high-pass at ~20 Hz) and applies MIC_GAIN.
+static void mic_condition(int16_t *pcm, size_t n)
+{
+    static int32_t prev_in = 0, prev_out = 0;
+    for (size_t i = 0; i < n; i++) {
+        int32_t in = pcm[i];
+        int32_t out = in - prev_in + (prev_out * 1016 >> 10);
+        prev_in = in;
+        prev_out = out;
+        int32_t v = out * MIC_GAIN;
+        pcm[i] = (int16_t)constrain(v, -32768, 32767);
+    }
+}
+
+#else
+static es8311_handle_t codec = nullptr;
+static bool codec_awake = false;
 
 static bool codec_init()
 {
@@ -116,6 +183,9 @@ void speaker_off() { exio_set(EXIO_PA_CTRL, false); }
 void speaker_on()  { digitalWrite(PIN_PA_CTRL, HIGH); }
 void speaker_off() { digitalWrite(PIN_PA_CTRL, LOW);  }
 #endif
+
+static void mic_condition(int16_t *, size_t) {}
+#endif  // MIC_PDM
 
 static void wav_header_write(File &f, uint32_t data_bytes)
 {
@@ -240,6 +310,8 @@ static void capture_task(void *)
     while (!rec_stop) {
         size_t n = i2s.readBytes((char *)buf, sizeof(buf));
         if (n == 0) continue;
+        mic_condition((int16_t *)buf, n / sizeof(int16_t));
+        if (audio_tap) audio_tap((const int16_t *)buf, n / sizeof(int16_t));
 #ifdef REC_MP3
         mp3_add_samples((const int16_t *)buf, n / sizeof(int16_t));
 #else
@@ -429,6 +501,34 @@ bool record_wav(fs::FS &fs, const char *path, int duration_sec,
 
 // ============================================================
 // Playback
+#ifdef MIC_PDM
+// ============================================================
+// Playback: no speaker; the buzzer sounds the cues
+// ============================================================
+
+void play_wav(fs::FS &, const char *, const std::function<bool()> &)
+{
+    Serial.println("This board has no speaker");
+}
+
+void play_test_tone(float freq_hz, int duration_ms)
+{
+    ledcAttach(PIN_BUZZER, (uint32_t)freq_hz, 10);
+    ledcWriteTone(PIN_BUZZER, (uint32_t)freq_hz);
+    delay(duration_ms);
+    ledcWriteTone(PIN_BUZZER, 0);
+    ledcDetach(PIN_BUZZER);
+}
+
+void play_cue(Cue cue)
+{
+    // Start: rising, stop: falling; short and quiet enough not to startle
+    play_test_tone(cue == CUE_START ? 2000 : 2600, 60);
+    delay(40);
+    play_test_tone(cue == CUE_START ? 2600 : 2000, 60);
+}
+
+#else
 // ============================================================
 
 void play_wav(fs::FS &fs, const char *path, const std::function<bool()> &should_stop)
@@ -547,3 +647,4 @@ void play_cue(Cue)
     speaker_off();
     audio_sleep();
 }
+#endif  // MIC_PDM

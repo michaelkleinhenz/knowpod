@@ -10,3 +10,4 @@ void app_activity();
 
 // Starts a recording and shows the recording screen (or an error).
 void start_recording_from_ui();
+void stop_recording_from_ui();

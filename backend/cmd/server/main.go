@@ -158,8 +158,13 @@ func main() {
 			Run: aiSvc.Summarize, Enabled: aiSvc.CanSummarize},
 	}, worker.Options{PollInterval: cfg.WorkerPollInterval, MaxAttempts: cfg.WorkerMaxAttempts}, log)
 	aiSvc.OnSettingsChanged = aiPipeline.Wake
-	aiSvc.Speech = elevenlabs.NewClient(cfg.ElevenLabsAPIURL)
+	speech := elevenlabs.NewClient(cfg.ElevenLabsAPIURL)
+	aiSvc.Speech = speech
 	aiSvc.Users = users
+	liveRepo := repo.NewLiveRepo(store)
+	uploadSvc.Live = liveRepo
+	uploadSvc.Log = log
+	liveSvc := service.NewLiveService(liveRepo, speech, aiSvc, log)
 	actions := service.NewRecordingService(recs, objects, spool, themeSvc)
 	userSvc := service.NewUserService(users, sessions, devices, recs, themeRepo, authSvc, actions)
 	labelSvc := service.NewLabelService(labelRepo, recs)
@@ -227,7 +232,7 @@ func main() {
 
 	// HTTP server.
 	srv := httpx.NewServer(httpx.Deps{
-		Cfg: cfg, Log: log, DB: store, Auth: authSvc, Users: userSvc, Devices: deviceSvc, Uploads: uploadSvc,
+		Live: liveSvc, Cfg: cfg, Log: log, DB: store, Auth: authSvc, Users: userSvc, Devices: deviceSvc, Uploads: uploadSvc,
 		Manual: manualSvc, Actions: actions, Objects: objects, Pocket: pocketSvc, AI: aiSvc, Themes: themeSvc,
 		Labels: labelSvc, Folders: folderSvc, Remarkable: remarkableSvc, Notifications: notifySvc,
 		Filters: filterSvc, Times: timeSvc, Calendar: calendarSvc, MCP: mcpSvc, OAuth: oauthSvc, Events: events,
