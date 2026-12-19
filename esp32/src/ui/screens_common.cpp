@@ -414,7 +414,7 @@ public:
 
         // Record
         Rect r = tile(0);
-        bool sel = selected == 0;
+        bool sel = highlight && selected == 0;
         uint16_t fg = sel ? PAPER : INK, bg = sel ? INK : PAPER;
         frame(r, sel);
         int cx = r.x + 86, cy = r.y + r.h / 2;
@@ -428,7 +428,7 @@ public:
         // Recordings
         std::vector<RecordingInfo> recs = recordings_list();
         r = tile(1);
-        sel = selected == 1;
+        sel = highlight && selected == 1;
         fg = sel ? PAPER : INK;
         frame(r, sel);
         draw_list_icon(r.x + r.w / 2, r.y + 50, fg);
@@ -438,7 +438,7 @@ public:
 
         // Settings
         r = tile(2);
-        sel = selected == 2;
+        sel = highlight && selected == 2;
         fg = sel ? PAPER : INK;
         bg = sel ? INK : PAPER;
         frame(r, sel);
@@ -463,8 +463,8 @@ public:
         else if (!config_backend_enabled()) net = "Sign in: Settings > KnowPod account";
         else if (web_active()) net = "Web " + web_url();
         else net = wifi_connected() ? "Wi-Fi " + wifi_ssid() : String("Wi-Fi off until needed");
-        draw_text(MARGIN, ny + font_ascent(FONT_SMALL), fit_text(net, FONT_SMALL, SCREEN_W - 2 * MARGIN).c_str(),
-                  FONT_SMALL);
+        draw_text_centered(ny + font_ascent(FONT_SMALL), fit_text(net, FONT_SMALL, SCREEN_W - 2 * MARGIN).c_str(),
+                           FONT_SMALL);
 
         seen_generation = worker_generation();
         seen_web = web_active();
@@ -472,8 +472,13 @@ public:
 
     void on_button(const ButtonEvent &ev) override
     {
-        if (ev.id == BTN_UP)        { selected = (selected + 2) % 3; ui_dirty(); }
-        else if (ev.id == BTN_DOWN) { selected = (selected + 1) % 3; ui_dirty(); }
+        // The first press only shows the selection, so the buttons always start from Record
+        if (ev.id == BTN_UP || ev.id == BTN_DOWN) {
+            if (highlight) selected = (selected + (ev.id == BTN_UP ? 2 : 1)) % 3;
+            else selected = 0;
+            highlight = true;
+            ui_dirty();
+        }
         else if (ev.id == BTN_OK && ev.action == BTN_CLICK) open(selected);
     }
 
@@ -505,6 +510,7 @@ public:
 
 private:
     int selected = 0;
+    bool highlight = false;  // only while choosing with the buttons, not after returning
     uint32_t seen_generation = 0;
     uint32_t last_refresh = 0;
     bool seen_web = false;
@@ -525,6 +531,8 @@ private:
 
     void open(int i)
     {
+        highlight = false;
+        selected = 0;
         switch (i) {
         case 0: start_recording_from_ui(); break;
         case 1: ui_push(make_recordings()); break;
