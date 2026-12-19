@@ -5,6 +5,8 @@
 #define SD_SPI_FREQ  20000000
 #endif
 
+static bool mounted = false;
+
 bool sdcard_begin()
 {
 #if defined(SD_SPI)
@@ -34,7 +36,29 @@ bool sdcard_begin()
         Serial.println("SD card mount FAILED");
         return false;
     }
+    mounted = true;
     Serial.printf("SD card: %llu MB total, %llu MB used\n",
                   SDCARD.totalBytes() / (1024 * 1024), SDCARD.usedBytes() / (1024 * 1024));
     return true;
+}
+
+bool sdcard_mounted()
+{
+    return mounted;
+}
+
+uint64_t sdcard_free_bytes()
+{
+    if (!mounted) return 0;
+    static uint64_t cached = 0;
+    static uint32_t at = 0;
+    static bool valid = false;
+    if (!valid || millis() - at > 10000) {
+        uint64_t total = SDCARD.totalBytes();
+        uint64_t used = SDCARD.usedBytes();
+        cached = total > used ? total - used : 0;
+        at = millis();
+        valid = true;
+    }
+    return cached;
 }

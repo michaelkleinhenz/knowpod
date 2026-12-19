@@ -140,6 +140,7 @@ SessionInfo session_info()
     info.last_highlight = hl.size() ? hl[hl.size() - 1].as<float>() : -1;
     uint64_t written = (uint64_t)(info.seconds * REC_FILE_BYTES_PER_SEC);
     uint64_t left = free_bytes_at_start > written ? free_bytes_at_start - written : 0;
+    info.bytes_left = left;
     info.hours_left = (float)left / REC_FILE_BYTES_PER_SEC / 3600;
     info.dropped_seconds = recorder_dropped_seconds();
     return info;

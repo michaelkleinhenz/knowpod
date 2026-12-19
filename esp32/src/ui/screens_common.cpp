@@ -8,6 +8,7 @@
 #include "session.h"
 #include "store/config.h"
 #include "store/recordings.h"
+#include "store/sdcard.h"
 
 #define UPLOAD_REFRESH_MS  5000   // e-ink refresh interval while an upload is running
 
@@ -424,6 +425,9 @@ public:
         draw_text(r.x + 160, cy - 4, "Record", FONT_TITLE, fg);
         draw_text(r.x + 162, cy + 28, live_wanted() ? "with live transcript" : "transcribed after upload",
                   FONT_SMALL, fg);
+        // What still fits on the SD card
+        String cap = sdcard_mounted() ? format_capacity(sdcard_free_bytes()) + " left" : String("No SD card");
+        draw_text(r.x + 162, cy + 54, cap.c_str(), FONT_SMALL, fg);
 
         // Recordings
         std::vector<RecordingInfo> recs = recordings_list();
