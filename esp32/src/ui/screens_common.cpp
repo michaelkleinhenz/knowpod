@@ -43,15 +43,16 @@ static void draw_progress_bar(int x, int y, int w, int h, int percent)
 
 class MessageScreen : public Screen {
 public:
-    MessageScreen(const String &title, const String &body, bool markdown, uint32_t home_after_ms)
+    MessageScreen(const String &title, const String &body_text, bool markdown, uint32_t home_after_ms)
         : title(title), home_after_ms(home_after_ms)
     {
+        String body = T(body_text.c_str());
 #ifdef HAS_ROCKER
-        if (home_after_ms) home_hint = "Press: close · Home in " + String(home_after_ms / 1000) + " s";
+        if (home_after_ms) home_hint = TF("Press: close · Home in %1 s", String(home_after_ms / 1000));
 #elif defined(HAS_TOUCH)
-        if (home_after_ms) home_hint = "Tap: close · Home in " + String(home_after_ms / 1000) + " s";
+        if (home_after_ms) home_hint = TF("Tap: close · Home in %1 s", String(home_after_ms / 1000));
 #else
-        if (home_after_ms) home_hint = "PWR: close · home in " + String(home_after_ms / 1000) + " s";
+        if (home_after_ms) home_hint = TF("PWR: close · home in %1 s", String(home_after_ms / 1000));
 #endif
         if (markdown) view.add_markdown(body);
         else {
@@ -67,7 +68,7 @@ public:
     void draw() override
     {
         int pages = view.pages();
-        draw_title(title, pages > 1 ? "Page " + String(view.page() + 1) + " of " + String(pages) : String());
+        draw_title(title, pages > 1 ? TF("Page %1 of %2", String(view.page() + 1), String(pages)) : String());
         view.draw();
         if (!shown_at) shown_at = millis();
     }
@@ -141,7 +142,7 @@ public:
                std::function<void(int)> on_select)
         : title(title), on_select(on_select)
     {
-        for (const String &o : options) list.items.push_back({o, ""});
+        for (const String &o : options) list.items.push_back({T(o.c_str()), ""});
         list.selected = constrain(selected, 0, (int)options.size() - 1);
         list.highlight = true;  // marks the current choice
     }
@@ -204,15 +205,15 @@ Screen *make_menu(const String &title, const std::vector<String> &options, int s
 class ConfirmScreen : public Screen {
 public:
     ConfirmScreen(const String &title, const String &body, std::function<void()> on_confirm)
-        : title(title), body(body), on_confirm(on_confirm) {}
+        : title(title), body(T(body.c_str())), on_confirm(on_confirm) {}
 
     void draw() override
     {
         draw_title(title);
         draw_paragraph(MARGIN, CONTENT_TOP + 10, SCREEN_W - 2 * MARGIN, body, FONT_BODY, CONTENT_BOTTOM);
 #ifdef HAS_TOUCH
-        draw_button(cancel_rect(), "Cancel");
-        draw_button(yes_rect(), "Yes", true);
+        draw_button(cancel_rect(), T("Cancel"));
+        draw_button(yes_rect(), T("Yes"), true);
 #endif
     }
 
@@ -271,7 +272,7 @@ class HomeScreen : public Screen {
 public:
     HomeScreen()
     {
-        for (const char *item : {"Record", "Recordings", "Settings"}) list.items.push_back({item, ""});
+        for (const char *item : {"Record", "Recordings", "Settings"}) list.items.push_back({T(item), ""});
 #if SCREEN_H >= 400
         list.top = 150;
         list.bottom = 150 + 3 * 66;
@@ -293,9 +294,9 @@ public:
 #if SCREEN_H >= 400
         int y = list.bottom + 30;
         std::vector<RecordingInfo> recs = recordings_list();
-        String info = String(recs.size()) + (recs.size() == 1 ? " recording" : " recordings");
+        String info = TN(recs.size(), "%1 recording", "%1 recordings");
         int uploads = worker_pending_uploads();
-        if (uploads) info += " · " + String(uploads) + " to upload";
+        if (uploads) info += " · " + TF("%1 to upload", String(uploads));
         y = draw_paragraph(MARGIN, y, SCREEN_W - 2 * MARGIN, info, FONT_BODY, CONTENT_BOTTOM);
 
         Transfer transfer = current_transfer();
@@ -314,22 +315,22 @@ public:
             x = draw_text(MARGIN, ny + lh + asc, "Web  ", FONT_BOLD);
             draw_text(x, ny + lh + asc, web_url().c_str(), FONT_SMALL);
         } else {
-            String net = wifi_connected() ? "IP " + wifi_ip() : String("Wi-Fi off");
+            String net = wifi_connected() ? "IP " + wifi_ip() : String(T("Wi-Fi off"));
             draw_text(MARGIN, ny + asc, net.c_str(), FONT_SMALL);
             draw_paragraph(MARGIN, ny + lh, SCREEN_W - 2 * MARGIN,
-                           config_wifi().empty() ? "Add Wi-Fi in /config.json to upload recordings."
-                                                 : "Web access: Settings", FONT_SMALL, CONTENT_BOTTOM);
+                           T(config_wifi().empty() ? "Add Wi-Fi in /config.json to upload recordings."
+                                                   : "Web access: Settings"), FONT_SMALL, CONTENT_BOTTOM);
         }
 #else
         std::vector<RecordingInfo> recs = recordings_list();
-        String info = String(recs.size()) + (recs.size() == 1 ? " recording" : " recordings");
+        String info = TN(recs.size(), "%1 recording", "%1 recordings");
         int uploads = worker_pending_uploads();
-        if (uploads) info += " · " + String(uploads) + " to upload";
+        if (uploads) info += " · " + TF("%1 to upload", String(uploads));
         Transfer transfer = current_transfer();
         int percent = transfer.percent;
         if (percent >= 0) {
-            info = (transfer.bluetooth ? "BT sending " : "Uploading ") + String(percent) + "%";
-            if (uploads > 1) info += " · " + String(uploads - 1) + " more";
+            info = TF(transfer.bluetooth ? "BT sending %1%" : "Uploading %1%", String(percent));
+            if (uploads > 1) info += " · " + TF("%1 more", String(uploads - 1));
             draw_progress_bar(MARGIN, CONTENT_BOTTOM - 26, SCREEN_W - 2 * MARGIN, 8, percent);
         }
         draw_text_centered(CONTENT_BOTTOM - 4, info.c_str(), FONT_SMALL);
@@ -423,11 +424,11 @@ public:
         g.drawCircle(cx, cy, 44, fg);
         g.drawCircle(cx, cy, 43, fg);
         g.fillCircle(cx, cy, 24, fg);
-        draw_text(r.x + 160, cy - 4, "Record", FONT_TITLE, fg);
-        draw_text(r.x + 162, cy + 28, live_wanted() ? "with live transcript" : "transcribed after upload",
+        draw_text(r.x + 160, cy - 4, T("Record"), FONT_TITLE, fg);
+        draw_text(r.x + 162, cy + 28, T(live_wanted() ? "with live transcript" : "transcribed after upload"),
                   FONT_SMALL, fg);
         // What still fits on the SD card
-        String cap = sdcard_mounted() ? format_capacity(sdcard_free_bytes()) + " left" : String("No SD card");
+        String cap = sdcard_mounted() ? TF("%1 left", format_capacity(sdcard_free_bytes())) : String(T("No SD card"));
         draw_text(r.x + 162, cy + 54, cap.c_str(), FONT_SMALL, fg);
 
         // Recordings
@@ -437,8 +438,9 @@ public:
         fg = sel ? PAPER : INK;
         frame(r, sel);
         draw_list_icon(r.x + r.w / 2, r.y + 50, fg);
-        draw_text(r.x + (r.w - text_width("Recordings", FONT_MEDIUM)) / 2, r.y + 110, "Recordings", FONT_MEDIUM, fg);
-        String sub = String(recs.size()) + " saved";
+        const char *label = T("Recordings");
+        draw_text(r.x + (r.w - text_width(label, FONT_MEDIUM)) / 2, r.y + 110, label, FONT_MEDIUM, fg);
+        String sub = TF("%1 saved", String(recs.size()));
         draw_text(r.x + (r.w - text_width(sub.c_str(), FONT_SMALL)) / 2, r.y + 134, sub.c_str(), FONT_SMALL, fg);
 
         // Settings
@@ -448,8 +450,9 @@ public:
         bg = sel ? INK : PAPER;
         frame(r, sel);
         draw_sliders_icon(r.x + r.w / 2, r.y + 50, fg, bg);
-        draw_text(r.x + (r.w - text_width("Settings", FONT_MEDIUM)) / 2, r.y + 110, "Settings", FONT_MEDIUM, fg);
-        String acct = config_backend_enabled() ? String("Signed in") : String("Not signed in");
+        label = T("Settings");
+        draw_text(r.x + (r.w - text_width(label, FONT_MEDIUM)) / 2, r.y + 110, label, FONT_MEDIUM, fg);
+        String acct = T(config_backend_enabled() ? "Signed in" : "Not signed in");
         draw_text(r.x + (r.w - text_width(acct.c_str(), FONT_SMALL)) / 2, r.y + 134, acct.c_str(), FONT_SMALL, fg);
 
         // Uploads and network
@@ -457,17 +460,17 @@ public:
         int uploads = worker_pending_uploads();
         Transfer transfer = current_transfer();
         String status = transfer.percent >= 0 ? transfer.status : worker_status();
-        if (status.isEmpty() && uploads) status = String(uploads) + " recording(s) waiting for upload";
+        if (status.isEmpty() && uploads) status = TN(uploads, "%1 recording waiting for upload", "%1 recordings waiting for upload");
         if (!status.isEmpty())
             y = draw_paragraph(MARGIN, y, SCREEN_W - 2 * MARGIN, status, FONT_SMALL, CONTENT_BOTTOM - 40);
         if (transfer.percent >= 0) draw_progress_bar(MARGIN, y + 6, SCREEN_W - 2 * MARGIN, 14, transfer.percent);
 
         int ny = CONTENT_BOTTOM - line_height(FONT_SMALL);
         String net;
-        if (config_wifi().empty()) net = "No Wi-Fi yet: Settings > Wi-Fi";
-        else if (!config_backend_enabled()) net = "Sign in: Settings > KnowPod account";
+        if (config_wifi().empty()) net = T("No Wi-Fi yet: Settings > Wi-Fi");
+        else if (!config_backend_enabled()) net = T("Sign in: Settings > KnowPod account");
         else if (web_active()) net = "Web " + web_url();
-        else net = wifi_connected() ? "Wi-Fi " + wifi_ssid() : String("Wi-Fi off until needed");
+        else net = wifi_connected() ? "Wi-Fi " + wifi_ssid() : String(T("Wi-Fi off until needed"));
         draw_text_centered(ny + font_ascent(FONT_SMALL), fit_text(net, FONT_SMALL, SCREEN_W - 2 * MARGIN).c_str(),
                            FONT_SMALL);
 
@@ -566,14 +569,14 @@ public:
     {
 #if SCREEN_H >= 400
         draw_logo(SCREEN_W / 2, SCREEN_H / 2 - 50, 72);
-        draw_text_centered(SCREEN_H / 2 + 20, "Sleeping", FONT_BODY);
+        draw_text_centered(SCREEN_H / 2 + 20, T("Sleeping"), FONT_BODY);
         int pending = worker_pending_uploads();
         if (pending)
             draw_text_centered(SCREEN_H / 2 + 50,
-                               (String(pending) + " recording(s) waiting for upload").c_str(), FONT_SMALL);
+                               TN(pending, "%1 recording waiting for upload", "%1 recordings waiting for upload").c_str(), FONT_SMALL);
 #else
         draw_logo(SCREEN_W / 2, SCREEN_H / 2 - 20, 22);
-        draw_text_centered(SCREEN_H / 2 + 14, "Sleeping", FONT_SMALL);
+        draw_text_centered(SCREEN_H / 2 + 14, T("Sleeping"), FONT_SMALL);
 #endif
     }
     void on_button(const ButtonEvent &) override {}

@@ -60,25 +60,25 @@ public:
         if (pulse) g.fillCircle(cx, cy, 13, INK);
         else for (int r = 10; r <= 13; r++) g.drawCircle(cx, cy, r, INK);
         pulse = !pulse;
-        draw_text(MARGIN + 40, TITLE_Y, "Recording", FONT_TITLE);
+        draw_text(MARGIN + 40, TITLE_Y, T("Recording"), FONT_TITLE);
 
         draw_text_centered(250, format_duration(info.seconds).c_str(), FONT_DIGITS);
         if (!info.started.isEmpty())
-            draw_text_centered(300, ("since " + info.started).c_str(), FONT_BODY);
+            draw_text_centered(300, TF("since %1", info.started).c_str(), FONT_BODY);
 
         int y = 400;
-        String hl = String(info.highlights) + (info.highlights == 1 ? " highlight" : " highlights");
-        if (info.last_highlight >= 0) hl += ", last at " + format_duration(info.last_highlight);
+        String hl = TN(info.highlights, "%1 highlight", "%1 highlights");
+        if (info.last_highlight >= 0) hl += TF(", last at %1", format_duration(info.last_highlight));
         draw_text(MARGIN, y, hl.c_str(), FONT_BODY);
 
         y += line_height(FONT_BODY) + 8;
-        String space = "SD card: " + format_capacity(info.bytes_left) + " left";
+        String space = TF("SD card: %1 left", format_capacity(info.bytes_left));
         draw_text(MARGIN, y, space.c_str(), FONT_BODY);
 
         if (info.dropped_seconds > 0) {
             y += line_height(FONT_BODY) + 8;
             char dropped[64];
-            snprintf(dropped, sizeof(dropped), "Warning: %.1f s lost (slow SD card)", info.dropped_seconds);
+            snprintf(dropped, sizeof(dropped), T("Warning: %.1f s lost (slow SD card)"), info.dropped_seconds);
             draw_text(MARGIN, y, dropped, FONT_BOLD);
         }
 #else
@@ -86,25 +86,25 @@ public:
         if (pulse) g.fillCircle(cx, cy, 6, INK);
         else for (int r = 4; r <= 6; r++) g.drawCircle(cx, cy, r, INK);
         pulse = !pulse;
-        draw_text(MARGIN + 18, TITLE_Y, "Recording", FONT_TITLE);
+        draw_text(MARGIN + 18, TITLE_Y, T("Recording"), FONT_TITLE);
 
         int y = CONTENT_TOP + 38;
         draw_text_centered(y, format_duration(info.seconds).c_str(), FONT_DIGITS);
         if (!info.started.isEmpty())
-            draw_text_centered(y + 18, ("since " + info.started).c_str(), FONT_SMALL);
+            draw_text_centered(y + 18, TF("since %1", info.started).c_str(), FONT_SMALL);
 
         y = CONTENT_BOTTOM - 22;
-        String hl = String(info.highlights) + (info.highlights == 1 ? " highlight" : " highlights");
-        if (info.last_highlight >= 0) hl += ", last " + format_duration(info.last_highlight);
+        String hl = TN(info.highlights, "%1 highlight", "%1 highlights");
+        if (info.last_highlight >= 0) hl += TF(", last %1", format_duration(info.last_highlight));
         draw_text_centered(y, hl.c_str(), FONT_BODY);
 
         if (info.dropped_seconds > 0) {
             char dropped[48];
-            snprintf(dropped, sizeof(dropped), "%.1f s lost (slow SD card)", info.dropped_seconds);
+            snprintf(dropped, sizeof(dropped), T("%.1f s lost (slow SD card)"), info.dropped_seconds);
             draw_text_centered(y + 17, dropped, FONT_BOLD);
         } else {
             char space[32];
-            snprintf(space, sizeof(space), "SD card: %.0f h left", info.hours_left);
+            snprintf(space, sizeof(space), T("SD card: %.0f h left"), info.hours_left);
             draw_text_centered(y + 17, space, FONT_SMALL);
         }
 #endif
@@ -284,11 +284,11 @@ void RecordingScreen::draw_strip(const SessionInfo &info, const LiveView &v)
     draw_text(MARGIN + 38, cy + 12, format_duration(info.seconds).c_str(), FONT_TITLE);
 
     // Right: live state and highlights, two short lines
-    String state = live_state_label(v.state);
-    if (v.state == LIVE_OFFLINE) state += ", saving to SD";
-    String hl = String(info.highlights) + (info.highlights == 1 ? " highlight" : " highlights");
-    if (info.dropped_seconds > 0) hl = String(info.dropped_seconds, 1) + " s lost (SD)";
-    hl += " · " + format_capacity(info.bytes_left) + " left";
+    String state = T(live_state_label(v.state));
+    if (v.state == LIVE_OFFLINE) state += T(", saving to SD");
+    String hl = TN(info.highlights, "%1 highlight", "%1 highlights");
+    if (info.dropped_seconds > 0) hl = TF("%1 s lost (SD)", String(info.dropped_seconds, 1));
+    hl += " · " + TF("%1 left", format_capacity(info.bytes_left));
     int rx = SCREEN_W - MARGIN;
     draw_text(rx - text_width(state.c_str(), FONT_MEDIUM), y + 26, state.c_str(), FONT_MEDIUM);
     draw_text(rx - text_width(hl.c_str(), FONT_SMALL), y + 52, hl.c_str(), FONT_SMALL);
@@ -304,7 +304,7 @@ void RecordingScreen::draw_strip(const SessionInfo &info, const LiveView &v)
     draw_button(stop_rect(), "Stop", true);
     // A square stop symbol on the button, left of its label
     Rect s = stop_rect();
-    int lw = text_width("Stop", FONT_MEDIUM);
+    int lw = text_width(T("Stop"), FONT_MEDIUM);
     int sx = s.x + (s.w - lw) / 2 - 28;
     g.fillRect(sx, s.y + s.h / 2 - 8, 16, 16, PAPER);
 #endif
@@ -320,9 +320,12 @@ void RecordingScreen::draw_section_header(int y, const char *label, const String
 #ifdef LIGHT_UI
     // Spaced-out small caps label, a note on the right, a hairline below
     int x = MARGIN;
-    for (const char *p = label; *p; p++) {
-        char ch[2] = {*p, 0};
-        x = draw_text(x, y + 18, ch, FONT_SMALL) + 3;
+    label = T(label);
+    for (const char *p = label; *p;) {
+        int n = utf8_char_length(*p);
+        String ch = String(p).substring(0, n);
+        x = draw_text(x, y + 18, ch.c_str(), FONT_SMALL) + 3;
+        p += ch.length();
     }
     if (!right.isEmpty()) {
         String r = fit_text(right, FONT_SMALL, SCREEN_W - MARGIN - x - 16);
@@ -331,6 +334,7 @@ void RecordingScreen::draw_section_header(int y, const char *label, const String
     g.drawFastHLine(MARGIN, y + 27, SCREEN_W - 2 * MARGIN, INK);
     return;
 #endif
+    label = T(label);
     int w = text_width(label, FONT_SMALL) + 20;
     g.fillRoundRect(MARGIN - 6, y, w, 26, 8, INK);
     draw_text(MARGIN + 4, y + 20, label, FONT_SMALL, PAPER);
@@ -355,13 +359,13 @@ void RecordingScreen::draw_transcript(int top, int bottom, const LiveView &v)
     if (v.transcript.isEmpty() && v.partial.isEmpty()) {
         String msg;
         switch (v.state) {
-        case LIVE_CONNECTING:  msg = "Connecting to KnowPod ..."; break;
-        case LIVE_ON:          msg = "Listening. The text appears here as you speak."; break;
-        case LIVE_OFFLINE:     msg = "No connection right now. The recording goes on and is transcribed after "
-                                     "upload, as usual."; break;
-        case LIVE_UNAVAILABLE: msg = "This KnowPod server has no live transcription (" + v.error +
-                                     "). The recording is transcribed after upload."; break;
-        default:               msg = "Live transcription is off."; break;
+        case LIVE_CONNECTING:  msg = T("Connecting to KnowPod ..."); break;
+        case LIVE_ON:          msg = T("Listening. The text appears here as you speak."); break;
+        case LIVE_OFFLINE:     msg = T("No connection right now. The recording goes on and is transcribed after "
+                                       "upload, as usual."); break;
+        case LIVE_UNAVAILABLE: msg = TF("This KnowPod server has no live transcription (%1). The recording is "
+                                        "transcribed after upload.", v.error); break;
+        default:               msg = T("Live transcription is off."); break;
         }
         draw_paragraph(MARGIN, y0, width, msg, FONT_BODY, bottom);
         return;
@@ -536,18 +540,18 @@ void RecordingScreen::draw_summary(int top, int bottom, const LiveView &v)
     String note;
     if (!v.summary.isEmpty()) {
         uint32_t ago = shown_s - summary_at_s;
-        if (jumped) note = "revised further up";
-        else note = ago < 10 ? String("just updated") : "updated " + format_duration(ago) + " ago";
-        if (held) note = "scrolled up, " + note;
+        if (jumped) note = T("revised further up");
+        else note = ago < 10 ? String(T("just updated")) : TF("updated %1 ago", format_duration(ago));
+        if (held) note = TF("scrolled up, %1", note);
     } else if (!v.summaries && v.state == LIVE_ON) {
-        note = "not offered by the server";
+        note = T("not offered by the server");
     }
     draw_section_header(top, "SUMMARY", note);
 
     if (v.summary.isEmpty()) {
-        String msg = v.state == LIVE_ON || v.state == LIVE_FINISHING
+        String msg = T(v.state == LIVE_ON || v.state == LIVE_FINISHING
                          ? "A summary appears after the first minute or so and is updated as the recording goes on."
-                         : "The summary is made from the live transcript.";
+                         : "The summary is made from the live transcript.");
         draw_paragraph(MARGIN, y0, width, msg, FONT_BODY, bottom);
         return;
     }

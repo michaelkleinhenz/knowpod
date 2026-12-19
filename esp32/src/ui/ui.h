@@ -6,6 +6,7 @@
 #include "hw/buttons.h"
 #include "hw/touch.h"
 #include "ui/display.h"
+#include "i18n.h"
 
 // Screen stack with a shared status bar and hint line. The top screen gets
 // the button events that app.cpp does not handle globally.
@@ -76,6 +77,13 @@ void draw_button(const Rect &r, const String &label, bool filled = false, Font f
 
 // The back arrow left of the title on screens that can go back (touch boards).
 bool back_zone(int x, int y);
+
+// Bytes in the UTF-8 character that starts with `lead`
+inline int utf8_char_length(char lead)
+{
+    uint8_t c = lead;
+    return c < 0xC0 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+}
 
 void draw_title(const String &title, const String &subtitle = String());
 String fit_text(const String &text, Font font, int width);   // shortened with "..." to fit

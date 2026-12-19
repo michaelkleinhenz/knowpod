@@ -3,6 +3,7 @@
 #include "board.h"
 #include "app.h"
 #include "debug.h"
+#include "i18n.h"
 #include "audio/audio.h"
 #include "hw/buttons.h"
 #include "hw/clock.h"
@@ -40,17 +41,19 @@ void setup()
     power_begin();
 #endif
 
+    i18n_begin();
+
     // Woken by the timer after a long deep sleep: switch off (on battery)
     if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER && !power_status().usb_connected) {
         display_begin();
 #if SCREEN_H >= 400
         draw_logo(SCREEN_W / 2, SCREEN_H / 2 - 50, 72);
-        draw_text_centered(SCREEN_H / 2 + 20, "Powered off", FONT_BODY);
-        draw_text_centered(SCREEN_H / 2 + 60, POWER_ON_HINT, FONT_SMALL);
+        draw_text_centered(SCREEN_H / 2 + 20, T("Powered off"), FONT_BODY);
+        draw_text_centered(SCREEN_H / 2 + 60, T(POWER_ON_HINT), FONT_SMALL);
 #else
         draw_logo(SCREEN_W / 2, SCREEN_H / 2 - 20, 28);
-        draw_text_centered(SCREEN_H / 2 + 14, "Powered off", FONT_BODY);
-        draw_text_centered(SCREEN_H / 2 + 30, POWER_ON_HINT, FONT_SMALL);
+        draw_text_centered(SCREEN_H / 2 + 14, T("Powered off"), FONT_BODY);
+        draw_text_centered(SCREEN_H / 2 + 30, T(POWER_ON_HINT), FONT_SMALL);
 #endif
         display_update(true);
         power_off();

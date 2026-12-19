@@ -15,28 +15,28 @@ static const int SLEEP_CHOICES[] = {0, 1, 2, 5, 10, 30};
 
 static String sleep_name(int minutes)
 {
-    return minutes <= 0 ? String("Never") : String(minutes) + " min";
+    return minutes <= 0 ? String(T("Never")) : String(minutes) + " min";
 }
 
 static String device_info()
 {
     String s;
     PowerStatus p = power_status();
-    s += "Battery: ";
-    if (p.battery_percent < 0) s += "none (USB power)";
+    s += T("Battery: ");
+    if (p.battery_percent < 0) s += T("none (USB power)");
     else s += String(p.battery_percent) + " %, " + String(p.battery_mv / 1000.0f, 2) + " V" +
-              (p.charging ? ", charging" : p.usb_connected ? ", USB" : "");
-    s += "\nTime: " + (clock_valid() ? clock_format("%a %d.%m.%Y %H:%M") : String("not set"));
-    s += "\nWi-Fi: " + (wifi_connected() ? wifi_ssid() + " (" + wifi_ip() + ")" : String("off"));
+              (p.charging ? T(", charging") : p.usb_connected ? ", USB" : "");
+    s += String("\n") + T("Time: ") + (clock_valid() ? clock_format("%a %d.%m.%Y %H:%M") : String(T("not set")));
+    s += "\nWi-Fi: " + (wifi_connected() ? wifi_ssid() + " (" + wifi_ip() + ")" : String(T("off")));
     float total = SDCARD.totalBytes() / 1e9f;
     float free_gb = (SDCARD.totalBytes() - SDCARD.usedBytes()) / 1e9f;
-    s += "\nSD card: " + String(free_gb, 1) + " GB free of " + String(total, 1) + " GB";
-    s += "\nBackend: " + (config_backend_enabled() ? config_backend_url() : String("off (not signed in)"));
-    s += "\nBluetooth: " + ble_status() + ", " + String(max(ble_paired_count(), 0)) + " paired apps";
+    s += "\n" + TF("SD card: %1 GB free of %2 GB", String(free_gb, 1), String(total, 1));
+    s += "\nBackend: " + (config_backend_enabled() ? config_backend_url() : String(T("off (not signed in)")));
+    s += "\nBluetooth: " + ble_status() + ", " + TF("%1 paired apps", String(max(ble_paired_count(), 0)));
     int uploads = worker_pending_uploads();
-    if (uploads) s += "\nWaiting for upload: " + String(uploads);
+    if (uploads) s += String("\n") + T("Waiting for upload: ") + String(uploads);
     s += "\nFirmware: " + String(ota_version()) + " (" + ota_board() + ")";
-    s += "\nFree memory: " + String(ESP.getFreeHeap() / 1024) + " KB RAM";
+    s += "\n" + TF("Free memory: %1 KB RAM", String(ESP.getFreeHeap() / 1024));
 #ifdef BOARD_HAS_PSRAM
     s += ", " + String(ESP.getFreePsram() / 1024) + " KB PSRAM";
 #endif
@@ -45,10 +45,9 @@ static String device_info()
 
 static String web_access_info()
 {
-    return "Browser: " + web_url() + " (or http://knowpod.local/)\n"
-           "User: knowpod\nPassword: " + config_web_password() + "\n\n"
-           "On USB power the device stays awake; on battery it sleeps after the idle time and "
-           "the server is unreachable until you wake it.";
+    return TF("Browser: %1 (or http://knowpod.local/)\nUser: knowpod\nPassword: %2\n\n"
+              "On USB power the device stays awake; on battery it sleeps after the idle time and "
+              "the server is unreachable until you wake it.", web_url(), config_web_password());
 }
 
 // ============================================================
@@ -66,25 +65,25 @@ static void install_firmware(const FirmwareOffer &offer)
 {
     PowerStatus p = power_status();
     if (p.battery_percent >= 0 && p.battery_percent < OTA_MIN_BATTERY && !p.usb_connected) {
-        ui_push(make_message("Battery low", "Charge the battery to at least " + String(OTA_MIN_BATTERY) +
-                                            " % or connect USB power, then update."));
+        ui_push(make_message("Battery low", TF("Charge the battery to at least %1 % or connect USB power, then update.",
+                                               String(OTA_MIN_BATTERY))));
         return;
     }
-    String title = "Updating to " + offer.version;
+    String title = TF("Updating to %1", offer.version);
     worker_set_paused(true);  // no uploads beside the download
 #ifndef BOARD_HAS_PSRAM
     web_stop();               // the heap has room for one TLS connection and little else
 #endif
-    show_progress(title, "Downloading the firmware ...\nKeep the device on.");
+    show_progress(title, T("Downloading the firmware ...\nKeep the device on."));
     int shown = 0;
     String error;
     bool ok = ota_install(offer, [&](int percent) {
         if (percent < shown + 10 && percent < 100) return;
         shown = percent;
-        show_progress(title, "Downloading the firmware ... " + String(percent) + " %\nKeep the device on.");
+        show_progress(title, TF("Downloading the firmware ... %1 %\nKeep the device on.", String(percent)));
     }, error);
     if (ok) {
-        show_progress("Firmware " + offer.version + " installed", "Restarting ...");
+        show_progress(TF("Firmware %1 installed", offer.version), T("Restarting ..."));
         // An upload step may still be finishing; it resumes after the restart anyway
         for (int i = 0; i < 100 && worker_busy(); i++) delay(100);
         wifi_off(true);
@@ -92,24 +91,25 @@ static void install_firmware(const FirmwareOffer &offer)
         ESP.restart();
     }
     worker_set_paused(false);
-    ui_push(make_message("Update failed", error + "\n\nThe device keeps running firmware " + ota_version() + "."));
+    ui_push(make_message("Update failed", error + "\n\n" + TF("The device keeps running firmware %1.", ota_version())));
 }
 
 static void check_firmware()
 {
-    show_progress("Firmware update", "Checking for new firmware ...");
+    show_progress(T("Firmware update"), T("Checking for new firmware ..."));
     FirmwareOffer offer = ota_check();
-    String running = "This device runs firmware " + String(ota_version()) + ".";
+    String running = TF("This device runs firmware %1.", ota_version());
     if (!offer.ok) {
-        ui_push(make_message("Firmware update", "Could not check for new firmware: " + offer.error));
+        ui_push(make_message("Firmware update", T("Could not check for new firmware: ") + offer.error));
     } else if (!offer.newer) {
-        ui_push(make_message("Up to date", running + (offer.available ? String(" It is the newest.")
-                                     : String("\n\nThe latest release has no firmware for this device."))));
+        ui_push(make_message("Up to date", running + (offer.available ? String(" ") + T("It is the newest.")
+                                     : String("\n\n") + T("The latest release has no firmware for this device."))));
     } else {
-        ui_push(make_confirm("Install " + offer.version + "?",
-                             running + " Version " + offer.version + " is available (" + megabytes(offer.size) +
-                             "). The device downloads it and restarts, which takes a minute or two. "
-                             "Recordings stay on the SD card.",
+        ui_push(make_confirm(TF("Install %1?", offer.version),
+                             running + " " +
+                                 TF("Version %1 is available (%2). The device downloads it and restarts, which "
+                                    "takes a minute or two. Recordings stay on the SD card.",
+                                    offer.version, megabytes(offer.size)),
                              [offer] { install_firmware(offer); }));
     }
 }
@@ -134,22 +134,22 @@ public:
 
         int x = MARGIN;
         int y = CONTENT_TOP + font_ascent(FONT_SMALL);
-        draw_text(x, y, "Device", FONT_SMALL);
+        draw_text(x, y, T("Device"), FONT_SMALL);
         y += line_height(FONT_BOLD);
         draw_text(x, y, ble_name().c_str(), FONT_BOLD);
 
         y += line_height(FONT_SMALL) + 8;
-        draw_text(x, y, "Code", FONT_SMALL);
+        draw_text(x, y, T("Code"), FONT_SMALL);
         String key = ble_passkey();
         if (ble_paired_now()) {
             y += line_height(FONT_BOLD);
-            draw_text(x, y, "Paired.", FONT_BOLD);
+            draw_text(x, y, T("Paired."), FONT_BOLD);
         } else if (!key.isEmpty()) {
             y += font_ascent(FONT_DIGITS) + 6;
             draw_text(x, y, key.c_str(), FONT_DIGITS);
         } else {
             y += line_height(FONT_BODY);
-            draw_text(x, y, ble_pairing() ? "Waiting for the app..." : "Pairing has ended.", FONT_BODY);
+            draw_text(x, y, T(ble_pairing() ? "Waiting for the app..." : "Pairing has ended."), FONT_BODY);
         }
     }
 
@@ -226,7 +226,7 @@ public:
 #endif
 
 private:
-    enum Item { DEVICE_INFO, WIFI, ACCOUNT, LIVE, BLUETOOTH, SOUNDS, SLEEP, WEB, FLIP, FIRMWARE };
+    enum Item { DEVICE_INFO, WIFI, ACCOUNT, LIVE, BLUETOOTH, SOUNDS, SLEEP, WEB, FLIP, LANGUAGE, FIRMWARE };
     ListView list;
     std::vector<Item> ids;
 
@@ -237,35 +237,35 @@ private:
         ids.clear();
         auto add = [&](Item id, const String &title, const String &sub) {
             ids.push_back(id);
-            list.items.push_back({title, sub});
+            list.items.push_back({T(title.c_str()), sub});
         };
         PowerStatus p = power_status();
-        String brief = p.battery_percent >= 0 ? "Battery " + String(p.battery_percent) + " %" : String("USB power");
+        String brief = p.battery_percent >= 0 ? TF("Battery %1 %", String(p.battery_percent)) : String(T("USB power"));
         add(DEVICE_INFO, "Device info", brief);
 #ifdef HAS_TOUCH
-        add(WIFI, "Wi-Fi", wifi_connected() ? "Connected to " + wifi_ssid()
-                           : config_wifi().empty() ? String("Not set up: tap to pick a network")
-                                                   : String(config_wifi().size()) + " saved, off until needed");
-        add(ACCOUNT, "KnowPod account", config_backend_enabled() ? "Signed in · " + backend_host()
-                                                                 : String("Not signed in"));
+        add(WIFI, "Wi-Fi", wifi_connected() ? TF("Connected to %1", wifi_ssid())
+                           : config_wifi().empty() ? String(T("Not set up: tap to pick a network"))
+                                                   : TF("%1 saved, off until needed", String(config_wifi().size())));
+        add(ACCOUNT, "KnowPod account", config_backend_enabled() ? TF("Signed in · %1", backend_host())
+                                                                 : String(T("Not signed in")));
 #else
-        add(WIFI, "Wi-Fi & time sync", wifi_connected() ? "Connected to " + wifi_ssid() : String("Off"));
+        add(WIFI, "Wi-Fi & time sync", wifi_connected() ? TF("Connected to %1", wifi_ssid()) : String(T("Off")));
 #endif
 #ifdef HAS_LIVE
-        add(LIVE, "Live transcription", config_live_enabled() ? "On: text and summary while recording"
-                                                              : String("Off"));
+        add(LIVE, "Live transcription", T(config_live_enabled() ? "On: text and summary while recording" : "Off"));
 #endif
         add(BLUETOOTH, "Bluetooth transfer", ble_status());
-        add(SOUNDS, "Recording sounds", config_sound_cues() ? "On" : "Off");
+        add(SOUNDS, "Recording sounds", T(config_sound_cues() ? "On" : "Off"));
         add(SLEEP, "Sleep after", sleep_name(config_sleep_minutes()));
         add(WEB, "Web access", web_active() ? web_url()
-                               : config_web_enabled() ? String("On (waiting for Wi-Fi)") : String("Off"));
+                               : String(T(config_web_enabled() ? "On (waiting for Wi-Fi)" : "Off")));
 #ifdef HAS_TOUCH
-        add(FLIP, "Screen orientation", config_flip_screen() ? "Upside down" : "Normal");
+        add(FLIP, "Screen orientation", T(config_flip_screen() ? "Upside down" : "Normal"));
 #endif
+        add(LANGUAGE, "Language", language_name(i18n_language()));
         String update = ota_update_available();
-        add(FIRMWARE, "Firmware update", update.isEmpty() ? "Version " + String(ota_version())
-                                                          : "Update to " + update + " available");
+        add(FIRMWARE, "Firmware update", update.isEmpty() ? TF("Version %1", ota_version())
+                                                          : TF("Update to %1 available", update));
         list.selected = constrain(sel, 0, (int)ids.size() - 1);
     }
 
@@ -291,27 +291,27 @@ private:
 #ifdef HAS_TOUCH
             ui_push(make_wifi());
 #else
-            show_progress("Wi-Fi", "Connecting ...");
+            show_progress("Wi-Fi", T("Connecting ..."));
             String result;
             if (!wifi_connect()) {
-                result = config_wifi().empty() ? "No Wi-Fi configured. Add networks to \"wifi\" in /config.json."
-                                               : "Connection failed.";
+                result = T(config_wifi().empty() ? "No Wi-Fi configured. Add networks to \"wifi\" in /config.json."
+                                                 : "Connection failed.");
             } else {
                 for (int i = 0; i < 50 && !clock_valid(); i++) {
                     clock_poll();
                     delay(100);
                 }
                 clock_poll();
-                result = "Connected to " + wifi_ssid() + ".\n" +
-                         (clock_valid() ? "Time: " + clock_format("%d.%m.%Y %H:%M") : String("Time not synced yet."));
+                result = TF("Connected to %1.", wifi_ssid()) + "\n" +
+                         (clock_valid() ? T("Time: ") + clock_format("%d.%m.%Y %H:%M") : String(T("Time not synced yet.")));
             }
             std::vector<WifiNetwork> nets = config_wifi();
             if (!nets.empty()) {
-                result += "\n\nNetworks, tried in this order:";
+                result += String("\n\n") + T("Networks, tried in this order:");
                 for (size_t i = 0; i < nets.size(); i++)
                     result += "\n" + String(i + 1) + ". " + nets[i].ssid +
-                              (nets[i].ssid == wifi_ssid() ? " (connected)" : "");
-                result += "\n\nEdit them on the web page under Wi-Fi.";
+                              (nets[i].ssid == wifi_ssid() ? T(" (connected)") : "");
+                result += String("\n\n") + T("Edit them on the web page under Wi-Fi.");
             }
             ui_push(make_message("Wi-Fi", result));
 #endif
@@ -381,18 +381,28 @@ private:
                 }));
             } else {
                 config_set_web_enabled(true);
-                show_progress("Web access", "Connecting ...");
+                show_progress(T("Web access"), T("Connecting ..."));
                 String error;
                 if (web_start(error))
                     ui_push(make_message("Web access", web_access_info()));
                 else
-                    ui_push(make_message("Web access", error + "\n\nIt starts automatically when Wi-Fi is available."));
+                    ui_push(make_message("Web access", error + "\n\n" + T("It starts automatically when Wi-Fi is available.")));
             }
             break;
 
         case FIRMWARE:
             check_firmware();
             break;
+
+        case LANGUAGE: {
+            std::vector<String> names;
+            for (int l = 0; l < LANG_COUNT; l++) names.push_back(language_name((Language)l));
+            ui_push(make_menu("Language", names, i18n_language(), [](int l) {
+                config_set_language(language_code((Language)l));
+                ui_dirty();
+            }));
+            break;
+        }
 
         case FLIP: {
             bool flip = !config_flip_screen();

@@ -52,7 +52,7 @@ public:
         }
         g.fillRect(x + 2, f.y + 14, 3, f.h - 28, INK);
         if (password) draw_button(toggle(), reveal ? "Hide" : "Show", false, FONT_SMALL);
-        if (!note.isEmpty()) draw_text(MARGIN, f.y + f.h + 26, note.c_str(), FONT_SMALL);
+        if (!note.isEmpty()) draw_text(MARGIN, f.y + f.h + 26, T(note.c_str()), FONT_SMALL);
 
         // Keys
         for (const Key &k : layout()) {
@@ -61,7 +61,7 @@ public:
             if (filled) g.fillRoundRect(r.x, r.y, r.w, r.h, 14, INK);
             else g.drawRoundRect(r.x, r.y, r.w, r.h, 14, INK);
             uint16_t c = filled ? PAPER : INK;
-            String label = key_label(k);
+            String label = k.code == SPACE ? String(T("space")) : key_label(k);
             Font font = label.length() > 1 ? FONT_SMALL : FONT_MEDIUM;
             if (k.code == SHIFT) draw_shift_icon(r, c);
             else if (k.code == BACKSPACE) draw_backspace_icon(r, c);
@@ -238,7 +238,7 @@ Screen *make_keyboard(const String &title, const String &initial, bool password,
 
 static String signal_label(int rssi)
 {
-    return rssi >= -60 ? "strong" : rssi >= -72 ? "good" : rssi >= -82 ? "weak" : "very weak";
+    return T(rssi >= -60 ? "strong signal" : rssi >= -72 ? "good signal" : rssi >= -82 ? "weak signal" : "very weak signal");
 }
 
 // Signal bars at the right of a list row
@@ -255,7 +255,7 @@ static void draw_bars(int x, int y, int rssi, uint16_t c)
 
 static void connect_and_report(const String &ssid, const String &password, bool hidden)
 {
-    show_progress("Wi-Fi", "Connecting to " + ssid + " ...");
+    show_progress("Wi-Fi", TF("Connecting to %1 ...", ssid));
     String error;
     if (wifi_try(ssid, password, error)) {
         config_add_wifi({ssid, password, hidden});
@@ -264,14 +264,14 @@ static void connect_and_report(const String &ssid, const String &password, bool 
             delay(100);
         }
         worker_kick();  // waiting recordings upload now
-        String body = "Connected to " + ssid + " and saved.\n\n";
-        body += clock_valid() ? "Time: " + clock_format("%d.%m.%Y %H:%M") + "\n\n" : String();
-        body += "Recordings upload whenever this network is in range. Without Wi-Fi the device "
-                "records as usual and uploads later.";
+        String body = TF("Connected to %1 and saved.", ssid) + "\n\n";
+        body += clock_valid() ? T("Time: ") + clock_format("%d.%m.%Y %H:%M") + "\n\n" : String();
+        body += T("Recordings upload whenever this network is in range. Without Wi-Fi the device "
+                  "records as usual and uploads later.");
         ui_push(make_message("Connected", body, false, 8000));
     } else {
-        ui_push(make_confirm("Not connected", error + "\n\nSave the network anyway? The device will try it "
-                             "whenever it needs Wi-Fi.", [=] {
+        ui_push(make_confirm("Not connected", error + "\n\n" + T("Save the network anyway? The device will try it "
+                                                                  "whenever it needs Wi-Fi."), [=] {
             config_add_wifi({ssid, password, hidden});
             ui_dirty();
         }));
@@ -280,7 +280,7 @@ static void connect_and_report(const String &ssid, const String &password, bool 
 
 static void ask_password(const String &ssid, bool hidden, const String &initial = String())
 {
-    ui_push(make_keyboard("Password: " + ssid, initial, true, [=](const String &pw) {
+    ui_push(make_keyboard(TF("Password: %1", ssid), initial, true, [=](const String &pw) {
         connect_and_report(ssid, pw, hidden);
     }));
 }
@@ -299,7 +299,7 @@ public:
             return;
         }
         build();
-        draw_title("Wi-Fi", wifi_connected() ? "Connected to " + wifi_ssid() : String("Tap a network to connect"));
+        draw_title("Wi-Fi", wifi_connected() ? TF("Connected to %1", wifi_ssid()) : String("Tap a network to connect"));
         list.draw();
 
         // Signal bars on the visible network rows
@@ -364,8 +364,8 @@ private:
         String connected = wifi_ssid();
         for (const WifiScanResult &r : found) {
             bool s = is_saved(r.ssid);
-            String sub = r.ssid == connected ? "Connected" : s ? "Saved" : r.secured ? "Password" : "Open";
-            sub += " · " + signal_label(r.rssi) + " signal";
+            String sub = T(r.ssid == connected ? "Connected" : s ? "Saved" : r.secured ? "Password" : "Open network");
+            sub += " · " + signal_label(r.rssi);
             kinds.push_back({Row::NETWORK, r.ssid, r.rssi, r.secured, s});
             list.items.push_back({fit_text(r.ssid, FONT_MEDIUM, SCREEN_W - 2 * MARGIN - 60), sub});
         }
@@ -374,12 +374,12 @@ private:
             for (const WifiScanResult &r : found) in_range |= r.ssid == n.ssid;
             if (in_range) continue;
             kinds.push_back({Row::SAVED_AWAY, n.ssid, 0, true, true});
-            list.items.push_back({n.ssid, n.hidden ? "Saved, hidden network" : "Saved, not in range"});
+            list.items.push_back({n.ssid, T(n.hidden ? "Saved, hidden network" : "Saved, not in range")});
         }
         kinds.push_back({Row::RESCAN, "", 0, false, false});
-        list.items.push_back({"Scan again", String(found.size()) + " networks found"});
+        list.items.push_back({T("Scan again"), TN(found.size(), "%1 network found", "%1 networks found")});
         kinds.push_back({Row::HIDDEN, "", 0, false, false});
-        list.items.push_back({"Other network ...", "Enter the name of a hidden network"});
+        list.items.push_back({T("Other network ..."), T("Enter the name of a hidden network")});
         list.selected = constrain(sel, 0, (int)kinds.size() - 1);
     }
 
@@ -421,7 +421,7 @@ private:
                 }
                 if (opt == "Connect" || opt == "Reconnect") connect_and_report(ssid, pw, hidden);
                 else if (opt == "Change password") ask_password(ssid, hidden, pw);
-                else ui_push(make_confirm("Forget " + ssid + "?", "The device stops using this network.", [=] {
+                else ui_push(make_confirm(TF("Forget %1?", ssid), "The device stops using this network.", [=] {
                     config_remove_wifi(ssid);
                     if (wifi_ssid() == ssid) wifi_off(true);
                 }));
@@ -484,7 +484,7 @@ static String json_error(const HttpResponse &r)
 static bool sign_in(const String &api, const String &email, const String &password, String &error)
 {
     if (!wifi_connect()) {
-        error = config_wifi().empty() ? "Set up Wi-Fi first (Settings > Wi-Fi)." : "No Wi-Fi network in range.";
+        error = T(config_wifi().empty() ? "Set up Wi-Fi first (Settings > Wi-Fi)." : "No Wi-Fi network in range.");
         return false;
     }
     JsonDocument req;
@@ -497,10 +497,10 @@ static bool sign_in(const String &api, const String &email, const String &passwo
     };
     HttpResponse r = http_request(api + "/auth/login", "POST", {}, "application/json", body.length(),
                                   json_writer(body), API_TIMEOUT_MS);
-    if (r.status == 401) { error = "Wrong email or password."; return false; }
-    if (r.status == 429) { error = "Too many attempts. Wait a minute and try again."; return false; }
+    if (r.status == 401) { error = T("Wrong email or password."); return false; }
+    if (r.status == 429) { error = T("Too many attempts. Wait a minute and try again."); return false; }
     if (r.status != 200 || r.cookies.isEmpty()) {
-        error = "Sign-in failed (" + json_error(r) + "). Is the server address right?";
+        error = TF("Sign-in failed (%1). Is the server address right?", json_error(r));
         return false;
     }
     HttpHeaders cookie = {{"Cookie", r.cookies}};
@@ -516,7 +516,7 @@ static bool sign_in(const String &api, const String &email, const String &passwo
     deserializeJson(res, d.body);
     String token = res["token"] | "";
     if ((d.status != 200 && d.status != 201) || token.isEmpty()) {
-        error = "Could not register the device (" + json_error(d) + ").";
+        error = TF("Could not register the device (%1).", json_error(d));
         return false;
     }
     config_set_backend(api, token, email);
@@ -538,15 +538,15 @@ public:
         bool signed_in = config_backend_enabled();
         draw_title("KnowPod account", signed_in ? "Signed in" : "Sign in to upload recordings");
         list.items.clear();
-        list.items.push_back({"Server", server});
+        list.items.push_back({T("Server"), server});
         if (signed_in) {
-            list.items.push_back({"Account", email.isEmpty() ? String("(signed in on another device)") : email});
-            list.items.push_back({"Device", device_name()});
+            list.items.push_back({T("Account"), email.isEmpty() ? String(T("(signed in on another device)")) : email});
+            list.items.push_back({T("Device"), device_name()});
         } else {
-            list.items.push_back({"Email", email.isEmpty() ? String("Tap to enter") : email});
+            list.items.push_back({T("Email"), email.isEmpty() ? String(T("Tap to enter")) : email});
             String masked;
             for (size_t i = 0; i < password.length(); i++) masked += '*';
-            list.items.push_back({"Password", password.isEmpty() ? String("Tap to enter") : masked});
+            list.items.push_back({T("Password"), password.isEmpty() ? String(T("Tap to enter")) : masked});
         }
         list.bottom = button().y - 10;
         list.selected = constrain(list.selected, 0, (int)list.items.size() - 1);
@@ -554,7 +554,7 @@ public:
         draw_button(button(), signed_in ? "Sign out" : "Sign in", !signed_in, FONT_MEDIUM);
         if (signed_in)
             draw_paragraph(MARGIN, button().y + button().h + 14, SCREEN_W - 2 * MARGIN,
-                           "Recordings upload to this account. Changing the server signs the device out.",
+                           T("Recordings upload to this account. Changing the server signs the device out."),
                            FONT_SMALL, CONTENT_BOTTOM);
     }
 
@@ -624,12 +624,12 @@ private:
         }
         if (email.isEmpty()) { edit(1); return; }
         if (password.isEmpty()) { edit(2); return; }
-        show_progress("Signing in", "Connecting to " + server + " ...");
+        show_progress(T("Signing in"), TF("Connecting to %1 ...", server));
         String error;
         if (sign_in(api_url(server), email, password, error)) {
             password = "";
-            ui_push(make_message("Signed in", "This device now uploads its recordings to " + email +
-                                 "'s KnowPod. Recordings made offline upload as soon as Wi-Fi is available.",
+            ui_push(make_message("Signed in", TF("This device now uploads its recordings to %1's KnowPod. "
+                                                 "Recordings made offline upload as soon as Wi-Fi is available.", email),
                                  false, 8000));
         } else {
             ui_push(make_message("Not signed in", error));

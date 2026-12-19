@@ -9,6 +9,7 @@
 #include "proc/worker.h"
 #include "store/config.h"
 #include "store/recordings.h"
+#include "i18n.h"
 
 // GATT service of the Bluetooth transfer (docs/ble-transfer.md):
 //   CONTROL  write: one JSON request at a time (encrypted, authenticated link only)
@@ -132,7 +133,7 @@ static void set_progress(const String &id, int percent)
 static void show_sending(const String &id, const String &title, int percent)
 {
     set_progress(id, percent);
-    set_activity("Sending " + title + " (" + String(percent) + "%)", "BT " + String(percent) + "%");
+    set_activity(TF("Sending %1 (%2%)", title, String(percent)), "BT " + String(percent) + "%");
 }
 
 // ============================================================
@@ -401,7 +402,7 @@ static void handle_open(uint16_t to, const String &id)
     JsonDocument meta;
     if (!load(to, "open", id, info, meta)) return;
     set_progress("", -1);
-    set_activity("Preparing " + recording_display_title(info), "BT");
+    set_activity(TF("Preparing %1", recording_display_title(info)), "BT");
     size_t size;
     String sha256;
     if (!checksum(id, meta, size, sha256)) {
@@ -512,7 +513,7 @@ static void handle_done(uint16_t to, const String &id, const String &upload_id, 
     worker_ble_uploaded(id, upload_id, sha256, size, status);
     checksums.erase(id);
     set_progress("", -1);
-    set_activity("Sent " + recording_display_title(info) + " to the app", "BT");
+    set_activity(TF("Sent %1 to the app", recording_display_title(info)), "BT");
 
     JsonDocument doc;
     doc["ok"] = true;
@@ -768,16 +769,16 @@ void ble_forget_all()
 
 String ble_status()
 {
-    if (!config_bluetooth_enabled()) return "Off";
-    if (paused) return "Paused while recording";
+    if (!config_bluetooth_enabled()) return T("Off");
+    if (paused) return T("Paused while recording");
     if (conn != BLE_HS_CONN_HANDLE_NONE) {
         Lock lock;
-        return activity.isEmpty() ? String("Connected to the app") : activity;
+        return activity.isEmpty() ? String(T("Connected to the app")) : activity;
     }
-    if (pairing_active()) return "Pairing";
-    if (running) return "Waiting for the app";
-    if (paired_count == 0) return "No app paired";
-    return "When there is no Wi-Fi";
+    if (pairing_active()) return T("Pairing");
+    if (running) return T("Waiting for the app");
+    if (paired_count == 0) return T("No app paired");
+    return T("When there is no Wi-Fi");
 }
 
 String ble_status_short()

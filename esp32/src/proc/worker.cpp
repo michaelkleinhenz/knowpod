@@ -9,6 +9,7 @@
 #include "upload.h"
 #include "store/config.h"
 #include "store/recordings.h"
+#include "i18n.h"
 
 #define WORKER_STACK       16384
 #define IDLE_WAIT_MS       30000
@@ -152,7 +153,7 @@ static void backoff(const String &reason, int retry_after_s = 0)
     backoff_ms = max<uint32_t>(backoff_ms, min(retry_after_s, 3600) * 1000);
     retry_at = millis() + backoff_ms;
     String when = backoff_ms >= 60000 ? String(backoff_ms / 60000) + " min" : String(backoff_ms / 1000) + " s";
-    set_status("Retrying upload in " + when + ": " + reason, "Retry in " + when);
+    set_status(TF("Retrying upload in %1: %2", when, reason), TF("Retry in %1", when));
 }
 
 static void upload(const RecordingInfo &info)
@@ -162,7 +163,7 @@ static void upload(const RecordingInfo &info)
     String title = recording_display_title(info);
     auto show = [&](int percent) {
         progress = percent;
-        set_status("Uploading " + title + " (" + String(percent) + "%)", "Upload " + String(percent) + "%",
+        set_status(TF("Uploading %1 (%2%)", title, String(percent)), TF("Upload %1%", String(percent)),
                    info.id);
     };
     show(info.upload_percent);

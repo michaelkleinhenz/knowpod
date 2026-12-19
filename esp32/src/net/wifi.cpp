@@ -5,6 +5,7 @@
 #include "hw/clock.h"
 #include "net/ble.h"
 #include "store/config.h"
+#include "i18n.h"
 
 static volatile bool held = false;
 static SemaphoreHandle_t mutex = xSemaphoreCreateMutex();
@@ -112,7 +113,7 @@ std::vector<WifiScanResult> wifi_scan()
 bool wifi_try(const String &ssid, const String &password, String &error)
 {
     if (ble_connected() || ble_pairing()) {
-        error = "Bluetooth is busy (an app is connected).";
+        error = T("Bluetooth is busy (an app is connected).");
         return false;
     }
     ble_out_of_the_way();
@@ -134,9 +135,9 @@ bool wifi_try(const String &ssid, const String &password, String &error)
         Serial.printf("Wi-Fi connected to \"%s\", IP %s\n", ssid.c_str(), WiFi.localIP().toString().c_str());
         clock_start_ntp();
     } else {
-        error = st == WL_CONNECT_FAILED ? "The network refused the connection. Is the password right?"
-              : st == WL_NO_SSID_AVAIL  ? "The network is out of range."
-                                        : "The network did not answer.";
+        error = T(st == WL_CONNECT_FAILED ? "The network refused the connection. Is the password right?"
+                : st == WL_NO_SSID_AVAIL  ? "The network is out of range."
+                                          : "The network did not answer.");
         WiFi.disconnect();
         if (!held) WiFi.mode(WIFI_OFF);
     }

@@ -3,6 +3,7 @@
 #include "net/http.h"
 #include "store/config.h"
 #include "store/recordings.h"
+#include "i18n.h"
 
 // Resumable upload to a knowpod-service backend (openapi.yaml, "Device uploads"):
 //   POST  /uploads            {recordingId, size, sha256, recordedAt, highlights, liveComplete}
@@ -37,7 +38,7 @@ static Step api_error(const HttpResponse &r, const JsonDocument &body)
     // A wrong or revoked token is a settings problem, not the recording's:
     // pause all uploads and continue by themselves once the token is fixed.
     if (r.status == 401)
-        return {STEP_RETRY, "Backend rejected the device token (backend.token in config.json)", BAD_TOKEN_RETRY_S};
+        return {STEP_RETRY, T("Backend rejected the device token (backend.token in config.json)"), BAD_TOKEN_RETRY_S};
     String msg = body["error"] | r.body.substring(0, 200);
     bool retry = r.status == 408 || r.status == 429 || r.status >= 500;
     return {retry ? STEP_RETRY : STEP_FAILED, "Backend HTTP " + String(r.status) + ": " + msg, r.retry_after_s};
@@ -93,7 +94,7 @@ static bool apply_state(JsonObject up, const JsonDocument &body, const HttpRespo
 Step upload_next(const String &id, JsonDocument &meta, int &percent, const UploadProgress &progress)
 {
     File f = recordings_fs().open(recording_audio_path(id), FILE_READ);
-    if (!f) return {STEP_FAILED, "Audio file missing"};
+    if (!f) return {STEP_FAILED, T("Audio file missing")};
     size_t size = f.size();
 
     JsonObject up = meta["upload"].is<JsonObject>() ? meta["upload"].as<JsonObject>()
@@ -105,7 +106,7 @@ Step upload_next(const String &id, JsonDocument &meta, int &percent, const Uploa
         String hex;
         bool ok = sha256_file(f, hex);
         f.close();
-        if (!ok) return {STEP_RETRY, "Could not read the audio file"};
+        if (!ok) return {STEP_RETRY, T("Could not read the audio file")};
         up["sha256"] = hex;
         up["size"] = size;
         up["offset"] = 0;
@@ -145,10 +146,10 @@ Step upload_next(const String &id, JsonDocument &meta, int &percent, const Uploa
         JsonDocument body;
         deserializeJson(body, r.body);
         if (r.status == 409)
-            return {STEP_FAILED, "The backend already has a different recording with this id"};
+            return {STEP_FAILED, T("The backend already has a different recording with this id")};
         if (r.status != 200 && r.status != 201) return api_error(r, body);
         if (body["status"] == "failed")
-            return {STEP_FAILED, "Backend rejected the recording: " + String(body["error"] | "")};
+            return {STEP_FAILED, T("Backend rejected the recording: ") + String(body["error"] | "")};
 
         up["upload_id"] = body["uploadId"] | "";
         up["highlights_synced"] = true;  // sent with the create
@@ -189,7 +190,7 @@ Step upload_next(const String &id, JsonDocument &meta, int &percent, const Uploa
     switch (r.status) {
     case 200:
         if (body["status"] == "failed")
-            return {STEP_FAILED, "Backend rejected the recording: " + String(body["error"] | "")};
+            return {STEP_FAILED, T("Backend rejected the recording: ") + String(body["error"] | "")};
         if (!apply_state(up, body, r) && n > 0 && (body["offset"].isNull() && r.upload_offset < 0))
             up["offset"] = offset + (long)n;  // server gave no offset; assume the chunk landed
         break;

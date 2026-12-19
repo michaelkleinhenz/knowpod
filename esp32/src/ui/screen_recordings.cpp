@@ -21,10 +21,10 @@
 static String delete_blocker(const String &id)
 {
     RecordingInfo info;
-    if (recording_info(id, info) && info.state == "recording") return "This recording is still running.";
-    if (worker_current_id() == id) return "This recording is being uploaded. Try again in a moment.";
-    if (ble_current_id() == id) return "The knowpod app is reading this recording. Try again in a moment.";
-    if (live_recording_id() == id) return "The live transcript is still being finished. Try again in a moment.";
+    if (recording_info(id, info) && info.state == "recording") return T("This recording is still running.");
+    if (worker_current_id() == id) return T("This recording is being uploaded. Try again in a moment.");
+    if (ble_current_id() == id) return T("The knowpod app is reading this recording. Try again in a moment.");
+    if (live_recording_id() == id) return T("The live transcript is still being finished. Try again in a moment.");
     return String();
 }
 
@@ -33,8 +33,8 @@ static void confirm_delete(const RecordingInfo &info, std::function<void()> afte
 {
     String id = info.id;
     String body = recording_display_title(info, COMPACT_DATES) + "\n\n";
-    body += info.upload == "done" ? "Delete this recording from the device? The uploaded copy stays in knowpod."
-                                  : "Delete this recording? It has not been uploaded yet and will be lost.";
+    body += T(info.upload == "done" ? "Delete this recording from the device? The uploaded copy stays in knowpod."
+                                    : "Delete this recording? It has not been uploaded yet and will be lost.");
     ui_push(make_confirm("Delete recording?", body, [=] {
         String blocker = delete_blocker(id);
         if (!blocker.isEmpty()) {
@@ -57,19 +57,18 @@ static void confirm_delete_uploaded()
         ui_push(make_message("Nothing to delete", "No recording on the device has been uploaded yet."));
         return;
     }
-    String body = "Delete " + String(count) + (count == 1 ? " recording" : " recordings") +
-                  " from the device? The uploaded copies stay in knowpod. Recordings that are not "
-                  "uploaded yet are kept.";
+    String body = TN(count, "Delete %1 recording from the device?", "Delete %1 recordings from the device?") + " " +
+                  T("The uploaded copies stay in knowpod. Recordings that are not uploaded yet are kept.");
     ui_push(make_confirm("Delete uploaded?", body, [] {
-        show_progress("Deleting", "Deleting uploaded recordings...");
+        show_progress(T("Deleting"), T("Deleting uploaded recordings..."));
         int deleted = 0, skipped = 0;
         for (const RecordingInfo &r : recordings_list()) {
             if (r.upload != "done") continue;
             if (delete_blocker(r.id).isEmpty() && recording_delete(r.id)) deleted++;
             else skipped++;
         }
-        String body = "Deleted " + String(deleted) + (deleted == 1 ? " recording." : " recordings.");
-        if (skipped) body += "\n\n" + String(skipped) + " could not be deleted right now.";
+        String body = TN(deleted, "Deleted %1 recording.", "Deleted %1 recordings.");
+        if (skipped) body += "\n\n" + TF("%1 could not be deleted right now.", String(skipped));
         ui_push(make_message("Deleted", body));
     }));
 }
@@ -157,7 +156,7 @@ private:
         for (const RecordingInfo &r : recordings_list()) {
             // The title is the date unless the recording has its own title
             String sub = r.title.isEmpty() ? String() : recording_display_date(r.created_unix, COMPACT_DATES) + " · ";
-            sub += format_duration(r.duration_s) + " · " + recording_state_label(r);
+            sub += format_duration(r.duration_s) + " · " + recording_state_label(r);   // translated there
             list.items.push_back({recording_display_title(r, COMPACT_DATES), sub});
             if (r.id == selected_id) list.selected = ids.size();
             ids.push_back(r.id);
@@ -184,7 +183,7 @@ public:
     {
         if (reload || generation != recordings_generation()) load();
         String sub = recording_state_label(info);
-        if (view.pages() > 1) sub += " · page " + String(view.page() + 1) + "/" + String(view.pages());
+        if (view.pages() > 1) sub += " · " + TF("page %1/%2", String(view.page() + 1), String(view.pages()));
         draw_title(recording_display_title(info, COMPACT_DATES), sub);
         view.draw();
     }
@@ -266,15 +265,15 @@ private:
             view.add_field("Highlights", times);
         }
         if ((meta["dropped_s"] | 0.0f) > 0)
-            view.add_field("Lost audio", String(meta["dropped_s"] | 0.0f, 1) + " s (SD card too slow)");
-        if (meta["recovered"] | false) view.add("Recovered after a power loss.", FONT_SMALL);
+            view.add_field("Lost audio", TF("%1 s (SD card too slow)", String(meta["dropped_s"] | 0.0f, 1)));
+        if (meta["recovered"] | false) view.add(T("Recovered after a power loss."), FONT_SMALL);
 
         String live = meta["live"] | "";
         File sf = recordings_fs().open(recording_path(id, "summary.md"), FILE_READ);
         if (sf || !live.isEmpty()) {
             view.add_header("Live summary");
-            if (live == "complete") view.add("Transcript complete: the note uses it, no new transcription.", FONT_SMALL);
-            else if (live == "partial") view.add("Transcript incomplete: the upload is transcribed as usual.", FONT_SMALL);
+            if (live == "complete") view.add(T("Transcript complete: the note uses it, no new transcription."), FONT_SMALL);
+            else if (live == "partial") view.add(T("Transcript incomplete: the upload is transcribed as usual."), FONT_SMALL);
             if (sf) {
                 String md = sf.readString();
                 sf.close();
@@ -285,20 +284,20 @@ private:
 
         view.add_header("Upload");
         Transfer transfer = current_transfer();
-        if (info.upload == "done") view.add("Uploaded. Transcript and summary are in knowpod.");
+        if (info.upload == "done") view.add(T("Uploaded. Transcript and summary are in knowpod."));
         else if (info.upload == "failed") {
-            view.add("Failed: " + info.upload_error);
+            view.add(T("Failed: ") + info.upload_error);
             view.add_space(12);
-            view.add("Use the menu to retry.");
+            view.add(T("Use the menu to retry."));
         }
-        else if (!config_backend_enabled()) view.add("Add the backend token to config.json to upload.");
+        else if (!config_backend_enabled()) view.add(T("Add the backend token to config.json to upload."));
         else if (transfer.percent >= 0 && transfer.id == id) {
             shown_progress = transfer.percent;
             view.add(transfer.status);
         }
         else if (worker_current_id() == id) view.add(worker_status());
-        else if (info.upload == "uploading") view.add("Uploading: " + String(info.upload_percent) + "%");
-        else view.add("Waiting for Wi-Fi or other recordings.");
+        else if (info.upload == "uploading") view.add(TF("Uploading: %1%", String(info.upload_percent)));
+        else view.add(T("Waiting for Wi-Fi or other recordings."));
         view.add_space(12);
         view.add_field("Folder", recording_dir(id));
         view.set_page(page);
