@@ -4,6 +4,7 @@
 #include "net/live.h"
 #include "proc/worker.h"
 #include "session.h"
+#include "store/config.h"
 #include "store/recordings.h"
 
 // ============================================================
@@ -61,6 +62,7 @@ public:
         else for (int r = 10; r <= 13; r++) g.drawCircle(cx, cy, r, INK);
         pulse = !pulse;
         draw_text(MARGIN + 40, TITLE_Y, T("Recording"), FONT_TITLE);
+        if (input_locked()) draw_padlock(SCREEN_W - MARGIN - 24, TITLE_Y - 11, 24);
 
         draw_text_centered(250, format_duration(info.seconds).c_str(), FONT_DIGITS);
         if (!info.started.isEmpty())
@@ -174,6 +176,12 @@ public:
 #elif defined(HAS_3KEYS)
     const char *hint() override
     {
+        if (input_locked()) return "Locked · Double-click AI to unlock";
+        if (config_lock_while_recording()) {
+            if (!live) return "AI button: stop · Double-click: lock";
+            return layout == SHOW_SUMMARY ? "Up/Down: scroll · AI: stop · 2× AI: lock"
+                                          : "Up/Down: view · AI: stop · 2× AI: lock";
+        }
         if (!live) return "AI button: stop";
         return layout == SHOW_SUMMARY ? "Up/Down: scroll · AI button: stop" : "Up/Down: switch view · AI button: stop";
     }
@@ -224,6 +232,8 @@ private:
     int split_y() const { return sections_top() + (sections_bottom() - sections_top()) * 45 / 100; }
 
     void draw_live(const SessionInfo &info);
+    void draw_lock_banner();
+    void draw_padlock(int x, int cy, int w);
     void draw_strip(const SessionInfo &info, const LiveView &v);
     void draw_section_header(int y, const char *label, const String &right);
     void draw_transcript(int top, int bottom, const LiveView &v);
@@ -307,6 +317,10 @@ void RecordingScreen::draw_strip(const SessionInfo &info, const LiveView &v)
     }
 
 #if HAS_BUTTONS_ROW
+    if (input_locked()) {
+        draw_lock_banner();
+        return;
+    }
     draw_button(highlight_rect(), "Highlight");
     draw_button(stop_rect(), "Stop", true);
     // A square stop symbol on the button, left of its label
@@ -318,6 +332,55 @@ void RecordingScreen::draw_strip(const SessionInfo &info, const LiveView &v)
 #ifndef LIGHT_UI
     g.fillRect(0, STRIP_TOP + STRIP_H, SCREEN_W, 2, INK);
 #endif
+}
+
+#if HAS_BUTTONS_ROW
+// In place of the buttons while locked: a padlock, "Locked" and how to unlock, in an outline
+// the size of the buttons row
+void RecordingScreen::draw_lock_banner()
+{
+    GFXcanvas1 &g = gfx();
+    Rect r = {MARGIN, highlight_rect().y, SCREEN_W - 2 * MARGIN, highlight_rect().h};
+    g.drawRoundRect(r.x, r.y, r.w, r.h, r.h / 2, INK);
+    const char *title = T("Locked");
+    const char *how = T("Double-click AI to unlock");
+    int tw = text_width(title, FONT_MEDIUM);
+    int hw = text_width(how, FONT_SMALL);
+    int icon = 22, gap = 14, sep = 18;
+    int total = icon + gap + tw + sep + hw;
+    if (total > r.w - 32) {   // too long (a translation): just the padlock and how to unlock
+        title = "";
+        tw = sep = 0;
+        total = icon + gap + hw;
+    }
+    int x = r.x + (r.w - total) / 2;
+    int cy = r.y + r.h / 2;
+    draw_padlock(x, cy, icon);
+    x += icon + gap;
+    draw_text(x, cy + font_ascent(FONT_MEDIUM) / 2 - 1, title, FONT_MEDIUM);
+    x += tw + sep;
+    draw_text(x, cy + font_ascent(FONT_SMALL) / 2 - 1, how, FONT_SMALL);
+#ifndef LIGHT_UI
+    g.fillRect(0, STRIP_TOP + STRIP_H, SCREEN_W, 2, INK);
+#endif
+}
+#endif
+
+// A closed padlock w pixels wide, centred vertically on cy
+void RecordingScreen::draw_padlock(int x, int cy, int w)
+{
+    GFXcanvas1 &g = gfx();
+    int body_h = w * 3 / 4;
+    int body_y = cy - body_h / 2 + w / 5;
+    int shackle_r = w * 3 / 10;
+    int scx = x + w / 2;
+    for (int t = 0; t < 3; t++) {
+        g.drawCircleHelper(scx, body_y - shackle_r / 2, shackle_r - t, 1 | 2, INK);
+        g.drawFastVLine(scx - shackle_r + t, body_y - shackle_r / 2, shackle_r / 2 + 1, INK);
+        g.drawFastVLine(scx + shackle_r - t, body_y - shackle_r / 2, shackle_r / 2 + 1, INK);
+    }
+    g.fillRoundRect(x, body_y, w, body_h, 3, INK);
+    g.fillCircle(scx, body_y + body_h / 2 - 1, 2, PAPER);
 }
 
 // A label tab on the left, a note on the right, and a hairline

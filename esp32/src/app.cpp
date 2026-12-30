@@ -32,6 +32,9 @@
 //   Record tile     start recording    hold AI 2 s   power off
 //   asleep: the AI button wakes the device
 //   while recording: Up/Down switch transcript/summary, tap the buttons to highlight/stop
+//   while recording, locked (Settings → Lock while recording, on by default): touches and
+//     Up/Down do nothing, a single AI click doesn't stop and holding AI doesn't power off;
+//     double-click AI to unlock (or lock again). It locks again after LOCK_IDLE_MS without input.
 //
 // 1.54" buttons:
 //   BOOT click      next / stop recording
@@ -48,6 +51,27 @@ static int last_minute = -1;
 static uint32_t last_activity = 0;
 static uint32_t cpu_full_mhz = 0;  // the clock the chip boots with
 
+#ifdef HAS_3KEYS
+#define DOUBLE_CLICK_MS  500     // the second AI click of a double-click comes within this
+#define LOCK_IDLE_MS     15000   // unlocked while recording: locks again after this without input
+static bool locked = false;
+static uint32_t ai_click_ms = 0;  // a first AI click waiting for a second one (0: none)
+static uint32_t last_input = 0;   // last button or touch while recording
+
+bool input_locked() { return locked && session_active(); }
+
+static void set_locked(bool on)
+{
+    last_input = millis();
+    if (locked == on) return;
+    locked = on;
+    Serial.println(on ? "Input locked" : "Input unlocked");
+    ui_dirty();
+}
+#else
+bool input_locked() { return false; }
+#endif
+
 // ============================================================
 // Recording
 // ============================================================
@@ -59,6 +83,10 @@ void start_recording_from_ui()
     else if (!codec_ok) error = T("Microphone not available.");
     else if (recorder_active()) error = T("The microphone is busy.");
     if (error.isEmpty() && session_start(error)) {
+#ifdef HAS_3KEYS
+        ai_click_ms = 0;
+        set_locked(config_lock_while_recording());
+#endif
         ui_push(make_recording());
         return;
     }
@@ -246,13 +274,29 @@ static void handle_event(const ButtonEvent &ev)
     // ── reTerminal Sticky (AI + Up/Down; the touch screen does the rest) ──
     // The AI button sleeps (and wakes) the device; recordings start from the Record tile.
     if (ev.id == BTN_OK && ev.action == BTN_VLONG) {
-        power_off_now();
+        if (!input_locked()) power_off_now();
         return;
     }
 
     if (session_active()) {
-        if (ev.id == BTN_OK && ev.action == BTN_CLICK) stop_recording();
-        else if (ev.id != BTN_OK) { if (Screen *top = ui_top()) top->on_button(ev); }  // Up/Down: transcript or summary
+        if (ev.id == BTN_OK && ev.action == BTN_CLICK) {
+            if (!config_lock_while_recording()) {
+                stop_recording();
+                return;
+            }
+            // A double-click locks or unlocks; a single click (see poll_lock()) stops when unlocked
+            uint32_t now = millis();
+            if (ai_click_ms && now - ai_click_ms < DOUBLE_CLICK_MS) {
+                ai_click_ms = 0;
+                set_locked(!locked);
+            } else {
+                ai_click_ms = now ? now : 1;
+            }
+            return;
+        }
+        if (input_locked() || ev.id == BTN_OK) return;
+        last_input = millis();
+        if (Screen *top = ui_top()) top->on_button(ev);  // Up/Down: transcript or summary
         return;
     }
 
@@ -302,6 +346,10 @@ static void handle_touch(const TouchEvent &ev)
     Screen *top = ui_top();
     if (!top) return;
     if (session_active()) {
+        if (input_locked()) return;
+#ifdef HAS_3KEYS
+        last_input = millis();
+#endif
         top->on_touch(ev);  // the recording screen's buttons; no going back while recording
         return;
     }
@@ -324,6 +372,29 @@ static void handle_touch(const TouchEvent &ev)
         break;
     }
 }
+
+#ifdef HAS_3KEYS
+// A single AI click is known only once no second one followed; the lock comes back
+// by itself after a while without input
+static void poll_lock()
+{
+    if (!session_active()) {
+        locked = false;
+        ai_click_ms = 0;
+        return;
+    }
+    uint32_t now = millis();
+    if (ai_click_ms && now - ai_click_ms >= DOUBLE_CLICK_MS) {
+        ai_click_ms = 0;
+        if (!locked) {
+            stop_recording();
+            return;
+        }
+    }
+    if (!locked && !ai_click_ms && now - last_input >= LOCK_IDLE_MS && config_lock_while_recording())
+        set_locked(true);
+}
+#endif
 
 // ============================================================
 // Entry points
@@ -360,6 +431,9 @@ void app_loop()
     while (buttons_get(ev)) handle_event(ev);
     TouchEvent tev;
     while (touch_get(tev)) handle_touch(tev);
+#ifdef HAS_3KEYS
+    poll_lock();
+#endif
     debug_stage = "cpu clock";
     update_cpu_clock();
 
