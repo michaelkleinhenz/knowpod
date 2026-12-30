@@ -33,6 +33,10 @@ const (
 	liveFinishTimeout = 90 * time.Second
 )
 
+// liveDiarizeWait bounds the wait for the speakers of the last phrase after the device
+// stopped; without them the phrase keeps the speaker before it.
+var liveDiarizeWait = 5 * time.Second
+
 // LiveEvent is a message to the device.
 type LiveEvent struct {
 	// Type is "ready" (the session runs; Summary tells whether summaries come), "partial"
@@ -84,9 +88,16 @@ type liveRun struct {
 	dev  *device.Device
 	send func(LiveEvent) error
 
-	mu             sync.Mutex
-	live           *recording.Live
-	phraseStartMs  int64 // about where the current phrase began: the audio received when the last one ended
+	mu            sync.Mutex
+	live          *recording.Live
+	phraseStartMs int64 // about where the current phrase began: the audio received when the last one ended
+	// speakers labels this connection's phrases; live.Transcript is rendered from it.
+	speakers liveSpeakers
+	// summarizedSeg is the last phrase of this connection the summary covers (-1: none);
+	// SummarizedChars is kept matching it as speaker labels change the text.
+	summarizedSeg int
+	// baseSummarized is SummarizedChars when this connection started.
+	baseSummarized int
 	summarizing    bool
 	lastSummary    time.Time
 	summaryEnabled bool
@@ -124,7 +135,8 @@ func (s *LiveService) Run(ctx context.Context, dev *device.Device, clientID stri
 	}
 	defer stt.Close()
 
-	r := &liveRun{s: s, dev: dev, live: live, phraseStartMs: live.AudioMs}
+	r := &liveRun{s: s, dev: dev, live: live, phraseStartMs: live.AudioMs, summarizedSeg: -1, baseSummarized: live.SummarizedChars}
+	r.speakers.start(live.Transcript)
 	r.summaryEvery, r.summaryEnabled = s.ai.LiveSummaryEvery(ctx)
 	var sendMu sync.Mutex
 	r.send = func(ev LiveEvent) error {
@@ -144,6 +156,7 @@ func (s *LiveService) Run(ctx context.Context, dev *device.Device, clientID stri
 
 	// Transcript events from the speech service.
 	committed := make(chan struct{}, 16)
+	diarized := make(chan struct{}, 16)
 	recvErr := make(chan error, 1)
 	go func() {
 		for {
@@ -156,11 +169,19 @@ func (s *LiveService) Run(ctx context.Context, dev *device.Device, clientID stri
 			case "partial":
 				r.partial(ev.Text)
 			case "committed":
-				r.commit(ctx, ev.Text)
+				r.commit(ctx, ev.Segment, ev.Text)
 				select {
 				case committed <- struct{}{}:
 				default:
 				}
+			case "diarized":
+				r.diarize(ctx, ev.Segment, ev.Words)
+				select {
+				case diarized <- struct{}{}:
+				default:
+				}
+			case "merged":
+				r.merge(ctx, ev.From, ev.To)
 			case "error":
 				recvErr <- fmt.Errorf("speech service: %s", ev.Text)
 				return
@@ -194,7 +215,7 @@ func (s *LiveService) Run(ctx context.Context, dev *device.Device, clientID stri
 				if err := stt.Send(ctx, pending, true); err != nil {
 					return err
 				}
-				return r.finish(ctx, committed, recvErr, &summaries)
+				return r.finish(ctx, committed, diarized, recvErr, &summaries)
 			}
 			r.mu.Lock()
 			r.live.AudioMs += int64(len(pcm)) / liveBytesPerMs
@@ -210,16 +231,30 @@ func (s *LiveService) Run(ctx context.Context, dev *device.Device, clientID stri
 	}
 }
 
-// finish waits for the last phrase after the device stopped, makes the final summary and
-// saves the session.
-func (r *liveRun) finish(ctx context.Context, committed <-chan struct{}, recvErr <-chan error, summaries *sync.WaitGroup) error {
+// finish waits for the last phrase (and its speakers) after the device stopped, makes the
+// final summary and saves the session.
+func (r *liveRun) finish(ctx context.Context, committed, diarized <-chan struct{}, recvErr <-chan error, summaries *sync.WaitGroup) error {
 	ctx, cancel := context.WithTimeout(ctx, liveFinishTimeout)
 	defer cancel()
+	failed := false
 	select {
 	case <-committed:
 	case <-recvErr:
+		failed = true
 	case <-time.After(5 * time.Second): // nothing was being said
 	case <-ctx.Done():
+	}
+	// The speakers of the last phrases follow their commits.
+	for !failed && r.undiarized() {
+		select {
+		case <-diarized:
+		case <-recvErr:
+			failed = true
+		case <-time.After(liveDiarizeWait):
+			failed = true
+		case <-ctx.Done():
+			failed = true
+		}
 	}
 	summaries.Wait()
 	if r.summaryDue(true) {
@@ -235,16 +270,14 @@ func (r *liveRun) partial(text string) {
 	r.send(LiveEvent{Type: "partial", Text: text})
 }
 
-func (r *liveRun) commit(ctx context.Context, text string) {
+func (r *liveRun) commit(ctx context.Context, segment int, text string) {
 	text = strings.Join(strings.Fields(text), " ")
 	r.mu.Lock()
 	start := r.phraseStartMs
 	r.phraseStartMs = r.live.AudioMs
 	if text != "" {
-		if r.live.Transcript != "" {
-			r.live.Transcript += "\n"
-		}
-		r.live.Transcript += "[" + formatOffset(start) + "] " + text
+		r.speakers.commit(segment, start, text)
+		r.render()
 	}
 	r.mu.Unlock()
 	if text == "" {
@@ -252,6 +285,47 @@ func (r *liveRun) commit(ctx context.Context, text string) {
 	}
 	r.send(LiveEvent{Type: "committed", Text: text})
 	r.save(ctx)
+}
+
+// diarize labels a committed phrase with its speakers.
+func (r *liveRun) diarize(ctx context.Context, segment int, words []elevenlabs.Word) {
+	r.mu.Lock()
+	changed := r.speakers.diarize(segment, words)
+	if changed {
+		r.render()
+	}
+	r.mu.Unlock()
+	if changed {
+		r.save(ctx)
+	}
+}
+
+// merge relabels the phrases of a speaker that turned out to be another one.
+func (r *liveRun) merge(ctx context.Context, from, to string) {
+	r.mu.Lock()
+	r.speakers.merge(from, to)
+	r.render()
+	r.mu.Unlock()
+	r.save(ctx)
+}
+
+// undiarized reports whether a committed phrase still waits for its speakers.
+func (r *liveRun) undiarized() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.speakers.pending()
+}
+
+// render writes the transcript from the labeled phrases, and moves SummarizedChars along
+// with the text. Called with mu held.
+func (r *liveRun) render() {
+	text, summarized := r.speakers.render(r.summarizedSeg)
+	r.live.Transcript = text
+	if r.summarizedSeg >= 0 {
+		r.live.SummarizedChars = summarized
+	} else {
+		r.live.SummarizedChars = min(r.baseSummarized, len(text))
+	}
 }
 
 // summaryDue reports whether a summary update should start now (and marks it started).
@@ -280,6 +354,7 @@ func (r *liveRun) summarize(ctx context.Context) {
 	transcript := r.live.Transcript
 	summarized := r.live.SummarizedChars
 	upTo := len(transcript)
+	upToSeg := r.speakers.lastSegment()
 	r.mu.Unlock()
 
 	sum, err := r.s.ai.LiveSummary(ctx, r.dev.OwnerID, prev, transcript, summarized)
@@ -289,7 +364,12 @@ func (r *liveRun) summarize(ctx context.Context) {
 	r.lastSummary = r.s.clock()
 	if err == nil {
 		r.live.Summary = sum
-		r.live.SummarizedChars = upTo
+		if upToSeg >= 0 {
+			r.summarizedSeg = upToSeg
+			_, r.live.SummarizedChars = r.speakers.render(upToSeg)
+		} else {
+			r.live.SummarizedChars = upTo
+		}
 	}
 	r.mu.Unlock()
 	if err != nil {

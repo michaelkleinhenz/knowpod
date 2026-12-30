@@ -14,8 +14,9 @@ import (
 	"github.com/coder/websocket"
 )
 
-// RealtimeModel is the streaming speech-to-text model used for live transcripts.
-const RealtimeModel = "scribe_v2_realtime"
+// RealtimeModel is the streaming speech-to-text model used for live transcripts. It is the
+// realtime model that tells speakers apart (diarize=true).
+const RealtimeModel = "scribe_v3_live"
 
 // RealtimeSampleRate is the sample rate of the audio sent to a realtime session: 16-bit
 // little-endian mono PCM.
@@ -24,9 +25,19 @@ const RealtimeSampleRate = 16000
 // RealtimeEvent is a message of a realtime session.
 type RealtimeEvent struct {
 	// Type is "partial" (the words of the current phrase so far; replaced by the next
-	// partial or committed event), "committed" (a finished phrase, final) or "error".
+	// partial or committed event), "committed" (a finished phrase, final), "diarized" (the
+	// words of a committed phrase with their speakers, after it), "merged" (speaker From
+	// turned out to be speaker To: earlier words of From are To's) or "error".
 	Type string
 	Text string
+	// Segment numbers the committed phrases of a session from 0; a diarized event carries
+	// the number of the phrase it belongs to. -1 when the service sent none.
+	Segment int
+	// Words of a diarized phrase, with SpeakerID "speaker_0", "speaker_1", … or "" where the
+	// speaker isn't known.
+	Words []Word
+	// From and To of a merged event.
+	From, To string
 }
 
 // RealtimeSession is an open streaming transcription.
@@ -63,6 +74,7 @@ func (c *Client) OpenRealtime(ctx context.Context, apiKey, language string) (Rea
 	q.Set("model_id", RealtimeModel)
 	q.Set("audio_format", fmt.Sprintf("pcm_%d", RealtimeSampleRate))
 	q.Set("commit_strategy", "vad")
+	q.Set("diarize", "true")
 	if language != "" {
 		q.Set("language_code", language)
 	}
@@ -122,18 +134,33 @@ func (s *realtimeSession) Recv(ctx context.Context) (RealtimeEvent, error) {
 // (session_started, warnings, …).
 func parseRealtime(data []byte) (ev RealtimeEvent, ok bool) {
 	var m struct {
-		Type  string `json:"message_type"`
-		Text  string `json:"text"`
-		Error string `json:"error"`
+		Type    string `json:"message_type"`
+		Text    string `json:"text"`
+		Error   string `json:"error"`
+		Segment *int   `json:"segment_index"`
+		Words   []Word `json:"words"`
+		From    string `json:"from_speaker_id"`
+		To      string `json:"to_speaker_id"`
 	}
 	if json.Unmarshal(data, &m) != nil {
 		return ev, false
 	}
+	segment := -1
+	if m.Segment != nil {
+		segment = *m.Segment
+	}
 	switch {
 	case m.Type == "partial_transcript":
-		return RealtimeEvent{Type: "partial", Text: m.Text}, true
+		return RealtimeEvent{Type: "partial", Text: m.Text, Segment: segment}, true
 	case m.Type == "committed_transcript":
-		return RealtimeEvent{Type: "committed", Text: m.Text}, true
+		return RealtimeEvent{Type: "committed", Text: m.Text, Segment: segment}, true
+	case m.Type == "diarized_transcript":
+		return RealtimeEvent{Type: "diarized", Text: m.Text, Segment: segment, Words: m.Words}, true
+	case m.Type == "speakers_merged":
+		if m.From == "" || m.To == "" {
+			return ev, false
+		}
+		return RealtimeEvent{Type: "merged", From: m.From, To: m.To}, true
 	case realtimeErrors[m.Type]:
 		msg := m.Error
 		if msg == "" {

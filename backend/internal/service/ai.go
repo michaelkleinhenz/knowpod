@@ -145,6 +145,7 @@ const summaryPrompt = summaryIntro + `Reply with a JSON object with exactly thes
   - "owner": the name of the person who should do it, or "" if unclear.
   - "due": the date it is due as YYYY-MM-DD if a date or deadline was stated (resolve relative dates such as "next Friday" from the recording date), otherwise "".
 - "speakers": when the transcript's lines carry speaker labels such as "Speaker 1:", the speakers whose names are clear from the conversation (they introduce themselves, are addressed by name or are named by others), as objects with "label" (the label exactly as in the transcript, e.g. "Speaker 1") and "name" (the person's name as used in the conversation, e.g. "Anna"). Leave out speakers whose names aren't clear; an empty array if there are none.
+When the transcript's lines carry speaker labels, work out from the conversation who the speakers are: their names (they introduce themselves, are addressed by name or are named by others) and, where it becomes clear, their role. In the summary and the action items' owners, refer to people by their names instead of their labels; use a label such as "Speaker 2" only for a speaker whose name isn't clear. If more than one person speaks, the summary names the participants: unless the structure above already has a section for them, start the summary with a line "**Participants:** " (translated into the summary's language) listing each speaker by name, with their role in parentheses if it is clear, or by label if the name isn't clear.
 %s Write the action items' text in the same language as the summary. Reply with the JSON object only.`
 
 // emptySummary is the title and text of the summary of a recording without speech (or a
@@ -554,7 +555,9 @@ func (s *AIService) Summarize(ctx context.Context, rec *recording.Recording) err
 		if live.Summary != nil && rec.NextSummary == nil && rec.Transcript.Text == live.Transcript {
 			// Summarized while it was recorded.
 			sum := *live.Summary
-			sum.Speakers = nil
+			// Labels the transcript no longer has (speakers merged after the update) go.
+			labels := SpeakerLabels(rec.Transcript.Text)
+			sum.Speakers = slices.DeleteFunc(slices.Clone(sum.Speakers), func(sn recording.SpeakerName) bool { return !slices.Contains(labels, sn.Label) })
 			sum.CreatedAt = s.clock().UTC()
 			rec.Summary = &sum
 			s.log.Info("recording took its live summary", "id", rec.ID, "title", sum.Title)
