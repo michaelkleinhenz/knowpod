@@ -132,9 +132,8 @@ release:
 	cd mobile && npm install --package-lock-only --no-audit --no-fund
 	git commit -am "Release $(V)"
 	git push origin main
-	git tag "desktop-v$(V)"
-	git push origin "desktop-v$(V)"
-	@echo 'Released $(V); follow the build with `gh run watch` or under Actions → Build and release.'
+	@echo 'Pushed Release $(V); GitHub builds it, tags desktop-v$(V) and publishes the release.'
+	@echo 'Follow the build with `gh run watch` or under Actions → Build and release.'
 
 test:
 	cd backend && go test ./...

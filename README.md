@@ -368,9 +368,9 @@ make desktop SERVER_URL=https://knowpod.example.com # preset the server, no ques
 ```
 
 Requires Node.js 22. Build each platform on its own OS; the **Desktop and mobile apps** GitHub Actions
-workflow (`.github/workflows/desktop.yml`, run by hand or on a `desktop-v*` tag) builds all
-three and keeps the installers as artifacts; a `desktop-v<version>` tag also publishes them as
-a GitHub release (see [Version](#version)). The builds are not code-signed, so macOS
+workflow (`.github/workflows/desktop.yml`, run by hand, on a new version on `main` or on a
+`desktop-v*` tag) builds all three and keeps the installers as artifacts; a new version also
+publishes them as a GitHub release (see [Version](#version)). The builds are not code-signed, so macOS
 Gatekeeper and Windows SmartScreen warn on first open. The desktop app shows notifications
 while it runs; closing its window keeps it running in the tray, and it copies new
 recordings from a Pocket recorder, plugged in by USB (switching the recorder's USB drive on
@@ -478,10 +478,12 @@ Chrome extension's `manifest.json` and the iOS project in step. It is used by:
   is derived from it the same way.
 
 To release the desktop and mobile apps, run `make release V=1.2.0` on an up-to-date, clean
-`main`: it sets the version, refreshes the lockfiles, commits `Release 1.2.0`, pushes `main`,
-and tags and pushes `desktop-v1.2.0`, which starts the release build. By hand, bump `VERSION`,
-commit, and push a tag `desktop-v<version>` (e.g. `git tag desktop-v1.2.0 && git push origin
-desktop-v1.2.0`). The workflow refuses a tag that doesn't match `VERSION`. To build them without a release, run
+`main`: it sets the version, refreshes the lockfiles, commits `Release 1.2.0` and pushes `main`.
+Any push to `main` that changes `VERSION` to a version without a `desktop-v<version>` tag starts
+the release build, which creates the tag `desktop-v1.2.0` on that commit and publishes the
+release, so no tag has to be pushed (a version already tagged is skipped). Pushing a tag
+`desktop-v<version>` by hand also still releases; the workflow refuses a tag that doesn't match
+`VERSION`. To build them without a release, run
 `make app-build` (needs the GitHub CLI): it starts the workflow on the current branch, which
 must be pushed (`REF=<branch>` for another, `SERVER_URL=…` to preset the server), and the builds
 land as artifacts of the run.
