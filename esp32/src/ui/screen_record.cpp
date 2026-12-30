@@ -15,6 +15,7 @@
 #define LIVE_REFRESH_MS   1000     // at most one e-ink update a second
 #define CLEAN_EVERY_MS    600000   // a clean refresh now and then against ghosting
 #define FOCUS_MS          5000     // how long an earlier change of the summary stays in view
+#define FLASH_MS          1500     // how long a tapped Highlight button stays inverted
 #define STRIP_TOP         (STATUS_H + 2)
 #define STRIP_H           (HAS_BUTTONS_ROW ? 136 : 76)
 #ifdef HAS_TOUCH
@@ -134,7 +135,14 @@ public:
     {
         if (ev.gesture == TOUCH_TAP) {
             if (stop_rect().contains(ev.x, ev.y)) { stop_recording_from_ui(); return true; }
-            if (highlight_rect().contains(ev.x, ev.y)) { session_highlight(); ui_dirty(); return true; }
+            if (highlight_rect().contains(ev.x, ev.y)) {
+                session_highlight();
+                // Flash the button: drawn inverted for a moment, so the tap is seen
+                flash_until = millis() + FLASH_MS;
+                if (!flash_until) flash_until = 1;
+                ui_dirty();
+                return true;
+            }
             if (live && ev.y > STRIP_TOP + STRIP_H) {
                 // Tap a section to show only it; tap again for both
                 if (layout != SHOW_BOTH) set_layout(SHOW_BOTH);
@@ -158,7 +166,10 @@ public:
             uint32_t now = millis();
             if (now - last_draw < LIVE_REFRESH_MS) return;
             bool focus_over = focus_until && (int32_t)(now - focus_until) >= 0;
-            if ((uint32_t)recorder_seconds() != shown_s || live_generation() != shown_generation || focus_over) {
+            bool flash_over = flash_until && (int32_t)(now - flash_until) >= 0;
+            if (flash_over) flash_until = 0;
+            if ((uint32_t)recorder_seconds() != shown_s || live_generation() != shown_generation || focus_over ||
+                flash_over) {
                 bool clean = now - last_clean > CLEAN_EVERY_MS;
                 if (clean) last_clean = now;
                 ui_dirty(clean);
@@ -203,6 +214,7 @@ private:
     std::vector<SummaryRow> rows;   // the summary as rendered lines
     std::vector<bool> changed;      // per row: changed in the last update
     int changed_first = -1;         // the first row the last update changed
+    uint32_t flash_until = 0;       // while set, the Highlight button is drawn inverted (tapped)
     uint32_t focus_until = 0;       // while set, the last change is marked (and shown if earlier)
     bool jump_shown = false;        // the view shows an earlier change instead of the end
     bool jump_done = false;         // that was shown; now the end, with its changes marked
@@ -321,7 +333,7 @@ void RecordingScreen::draw_strip(const SessionInfo &info, const LiveView &v)
         draw_lock_banner();
         return;
     }
-    draw_button(highlight_rect(), "Highlight");
+    draw_button(highlight_rect(), "Highlight", flash_until != 0);
     draw_button(stop_rect(), "Stop", true);
     // A square stop symbol on the button, left of its label
     Rect s = stop_rect();
