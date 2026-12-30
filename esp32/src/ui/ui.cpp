@@ -509,6 +509,113 @@ int draw_section_header(int y, const String &label, const String &right)
     return SECTION_H;
 }
 
+// ---- Markdown lines ----
+
+// Nesting deeper than this is drawn at the deepest level, so the text keeps some width
+#define MD_MAX_LEVELS  6
+
+// The room for a list marker: about one and a half letters, so each level stands out
+static int marker_width(Font font) { return max(12, font_ascent(font) * 3 / 2); }
+
+MdLine MdLines::next(const String &raw)
+{
+    MdLine m;
+    m.font = body;
+    // Leading indent in columns (a tab goes to the next multiple of 4)
+    int col = 0, i = 0;
+    while (i < (int)raw.length() && (raw[i] == ' ' || raw[i] == '\t')) {
+        col += raw[i] == '\t' ? 4 - col % 4 : 1;
+        i++;
+    }
+    String line = raw.substring(i);
+    line.trim();
+    line.replace("**", "");
+    if (line.isEmpty()) {   // a blank line doesn't end a list: items can have gaps
+        m.blank = true;
+        return m;
+    }
+    if (line.startsWith("#")) {
+        while (line.startsWith("#")) line.remove(0, 1);
+        line.trim();
+        m.text = line;
+        m.font = FONT_BOLD;
+        m.heading = true;
+        levels.clear();
+        return m;
+    }
+
+    // A list marker: "- ", "* ", "+ ", "1. " or "1) ", then maybe a task box
+    ListMarker marker = MARK_NONE;
+    int skip = 0;
+    char c = line[0];
+    if ((c == '-' || c == '*' || c == '+') && line.length() > 1 && line[1] == ' ') {
+        marker = MARK_DOT;
+        skip = 2;
+    } else {
+        int d = 0;
+        while (d < (int)line.length() && d < 3 && isdigit((unsigned char)line[d])) d++;
+        if (d > 0 && d + 1 < (int)line.length() && (line[d] == '.' || line[d] == ')') && line[d + 1] == ' ') {
+            marker = MARK_TEXT;
+            m.marker_text = line.substring(0, d + 1);
+            skip = d + 2;
+        }
+    }
+    if (marker == MARK_DOT) {
+        String rest = line.substring(skip);
+        if (rest.startsWith("[ ] ")) { marker = MARK_BOX; skip += 4; }
+        else if (rest.startsWith("[x] ") || rest.startsWith("[X] ")) { marker = MARK_BOX_DONE; skip += 4; }
+    }
+
+    if (marker != MARK_NONE) {
+        line = line.substring(skip);
+        line.trim();
+        // Siblings and items further left close the deeper levels
+        while (!levels.empty() && levels.back().col >= col) levels.pop_back();
+        if ((int)levels.size() >= MD_MAX_LEVELS) levels.pop_back();
+        int level = levels.size();
+        m.marker_x = levels.empty() ? 0 : levels.back().text_x;
+        int w = marker_width(body);
+        if (marker == MARK_TEXT) w = max(w, text_width(m.marker_text.c_str(), body) + max(6, font_ascent(body) / 2));
+        m.text_x = min(m.marker_x + w, width / 2);
+        if (marker == MARK_DOT && level % 2) marker = MARK_RING;
+        m.marker = marker;
+        levels.push_back({col, m.text_x});
+    } else if (col > 0 && !levels.empty()) {
+        // An indented paragraph belongs to the item it is indented under
+        while (levels.size() > 1 && levels.back().col >= col) levels.pop_back();
+        m.text_x = levels.back().text_x;
+    } else {
+        levels.clear();
+    }
+    if (line.startsWith("_") && line.endsWith("_") && line.length() > 1) line = line.substring(1, line.length() - 1);
+    m.text = line;
+    return m;
+}
+
+void draw_list_marker(int x, int baseline, Font font, ListMarker marker, const char *text)
+{
+    GFXcanvas1 &g = gfx();
+    int asc = font_ascent(font);
+    int mid = baseline - asc * 2 / 5;
+    int r = max(2, asc / 5);
+    switch (marker) {
+    case MARK_DOT:  g.fillCircle(x + r + 2, mid, r, INK); break;
+    case MARK_RING: g.drawCircle(x + r + 2, mid, r, INK); break;
+    case MARK_BOX:
+    case MARK_BOX_DONE: {
+        int s = max(7, asc * 3 / 4);
+        g.drawRect(x + 1, baseline - s, s, s, INK);
+        if (marker == MARK_BOX_DONE) {
+            g.drawLine(x + 3, baseline - s / 2, x + s / 2, baseline - 3, INK);
+            g.drawLine(x + s / 2, baseline - 3, x + s - 2, baseline - s + 2, INK);
+        }
+        break;
+    }
+    case MARK_TEXT: draw_text(x, baseline, text, font); break;
+    default: break;
+    }
+}
+
 // ---- TextView ----
 
 void TextView::clear()
@@ -519,9 +626,11 @@ void TextView::clear()
     current = 0;
 }
 
-void TextView::push(Kind kind, const String &line, Font font, int space)
+void TextView::push(Kind kind, const String &line, Font font, int space, ListMarker marker, int marker_x,
+                    int text_x)
 {
-    entries.push_back({(uint32_t)text.length(), (uint8_t)kind, (uint8_t)font, (uint8_t)constrain(space, 0, 255)});
+    entries.push_back({(uint32_t)text.length(), (uint8_t)kind, (uint8_t)font, (uint8_t)constrain(space, 0, 255),
+                       (uint8_t)marker, (uint8_t)constrain(marker_x, 0, 255), (uint8_t)constrain(text_x, 0, 255)});
     text += line;
     text += '\n';
     paginated = false;
@@ -557,34 +666,29 @@ void TextView::add_space(int px)
 
 void TextView::add_markdown(const String &md)
 {
+    int width = SCREEN_W - 2 * MARGIN;
+    MdLines parser(FONT_BODY, width);
     bool first = true;
     int pos = 0;
     while (pos <= (int)md.length()) {
         int nl = md.indexOf('\n', pos);
-        String line = md.substring(pos, nl < 0 ? md.length() : nl);
+        MdLine m = parser.next(md.substring(pos, nl < 0 ? md.length() : nl));
         pos = nl < 0 ? md.length() + 1 : nl + 1;
-        line.trim();
-        line.replace("**", "");
 
         // A blank line is a small gap, not a whole empty line
-        if (line.isEmpty()) {
+        if (m.blank) {
             if (!first) add_space(PARAGRAPH_GAP);
             continue;
         }
-        Font font = FONT_BODY;
-        if (line.startsWith("#")) {
-            while (line.startsWith("#")) line.remove(0, 1);
-            line.trim();
-            font = FONT_BOLD;
-            if (!first) add_space(HEADING_GAP);
-        } else if (line.startsWith("- [ ] ")) {
-            line = "[ ] " + line.substring(6);
-        } else if (line.startsWith("- ") || line.startsWith("* ")) {
-            line = "· " + line.substring(2);
+        if (m.heading && !first) add_space(HEADING_GAP);
+        bool first_line = true;
+        for (const String &l : wrap_text(m.text, m.font, width - m.text_x)) {
+            if (first_line && m.marker == MARK_TEXT)
+                push(LINE, m.marker_text + '\t' + l, m.font, 0, m.marker, m.marker_x, m.text_x);
+            else
+                push(LINE, l, m.font, 0, first_line ? m.marker : MARK_NONE, m.marker_x, m.text_x);
+            first_line = false;
         }
-        if (line.startsWith("_") && line.endsWith("_") && line.length() > 1)
-            line = line.substring(1, line.length() - 1);
-        add(line, font);
         first = false;
     }
     // No gap left over at the end
@@ -646,7 +750,16 @@ void TextView::draw()
         if (e.kind == LINE) {
             Font font = (Font)e.font;
             int end = text.indexOf('\n', e.start);
-            draw_text(MARGIN, y + font_ascent(font), text.substring(e.start, end).c_str(), font);
+            int base = y + font_ascent(font);
+            int start = e.start;
+            if (e.marker == MARK_TEXT) {
+                int tab = text.indexOf('\t', start);
+                draw_list_marker(MARGIN + e.marker_x, base, font, MARK_TEXT, text.substring(start, tab).c_str());
+                start = tab + 1;
+            } else if (e.marker != MARK_NONE) {
+                draw_list_marker(MARGIN + e.marker_x, base, font, (ListMarker)e.marker);
+            }
+            draw_text(MARGIN + e.text_x, base, text.substring(start, end).c_str(), font);
         } else if (e.kind == HEADER) {
             int end = text.indexOf('\n', e.start);
             int tab = text.indexOf('\t', e.start);

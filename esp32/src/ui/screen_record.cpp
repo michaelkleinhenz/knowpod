@@ -30,12 +30,15 @@ enum LiveLayout { SHOW_BOTH, SHOW_SUMMARY, SHOW_TRANSCRIPT };
 struct SummaryRow {
     String text;
     Font font;
-    int indent;     // pixels from the margin
-    bool bullet;    // a dot before the line
-    int h;          // height in pixels
+    int text_x;           // pixels from the margin
+    ListMarker marker;    // before the first line of a list item
+    int marker_x;
+    String marker_text;   // MARK_TEXT
+    int h;                // height in pixels
     bool operator==(const SummaryRow &o) const
     {
-        return font == o.font && indent == o.indent && bullet == o.bullet && text == o.text;
+        return font == o.font && text_x == o.text_x && marker == o.marker && marker_x == o.marker_x &&
+               text == o.text && marker_text == o.marker_text;
     }
 };
 #endif
@@ -393,44 +396,30 @@ void RecordingScreen::draw_transcript(int top, int bottom, const LiveView &v)
     }
 }
 
-// The summary as rendered lines: the title, Markdown headings bold, bullets with a dot
+// The summary as rendered lines: the title, Markdown headings bold, nested lists indented
 static std::vector<SummaryRow> summary_rows(const LiveView &v, int width)
 {
     std::vector<SummaryRow> out;
     if (!v.summary_title.isEmpty()) {
         for (const String &l : wrap_text(v.summary_title, FONT_MEDIUM, width))
-            out.push_back({l, FONT_MEDIUM, 0, false, line_height(FONT_MEDIUM)});
-        out.push_back({String(), FONT_SMALL, 0, false, 4});
+            out.push_back({l, FONT_MEDIUM, 0, MARK_NONE, 0, String(), line_height(FONT_MEDIUM)});
+        out.push_back({String(), FONT_SMALL, 0, MARK_NONE, 0, String(), 4});
     }
+    MdLines parser(FONT_SMALL, width);
     int pos = 0;
     const String &md = v.summary;
     while (pos <= (int)md.length()) {
         int nl = md.indexOf('\n', pos);
-        String line = md.substring(pos, nl < 0 ? md.length() : nl);
+        MdLine m = parser.next(md.substring(pos, nl < 0 ? md.length() : nl));
         pos = nl < 0 ? md.length() + 1 : nl + 1;
-        line.trim();
-        line.replace("**", "");
-        if (line.isEmpty()) {
-            if (!out.empty() && out.back().text.length()) out.push_back({String(), FONT_SMALL, 0, false, 6});
+        if (m.blank) {
+            if (!out.empty() && out.back().text.length()) out.push_back({String(), FONT_SMALL, 0, MARK_NONE, 0, String(), 6});
             continue;
         }
-        Font font = FONT_SMALL;
-        int indent = 0;
-        bool bullet = false;
-        if (line.startsWith("#")) {
-            while (line.startsWith("#")) line.remove(0, 1);
-            line.trim();
-            font = FONT_BOLD;
-        } else if (line.startsWith("- [ ] ")) {
-            line = "[ ] " + line.substring(6);
-        } else if (line.startsWith("- ") || line.startsWith("* ")) {
-            line = line.substring(2);
-            bullet = true;
-            indent = 18;
-        }
         bool first = true;
-        for (const String &l : wrap_text(line, font, width - indent)) {
-            out.push_back({l, font, indent, bullet && first, line_height(font)});
+        for (const String &l : wrap_text(m.text, m.font, width - m.text_x)) {
+            out.push_back({l, m.font, m.text_x, first ? m.marker : MARK_NONE, m.marker_x,
+                           first ? m.marker_text : String(), line_height(m.font)});
             first = false;
         }
     }
@@ -572,8 +561,9 @@ void RecordingScreen::draw_summary(int top, int bottom, const LiveView &v)
         const SummaryRow &r = rows[i];
         if (focused && i < (int)changed.size() && changed[i])
             g.fillRect(MARGIN / 2 - 2, y + 2, 4, r.h - 2, INK);
-        if (r.bullet) g.fillCircle(MARGIN + 5, y + font_ascent(FONT_SMALL) / 2 + 2, 3, INK);
-        if (r.text.length()) draw_text(MARGIN + r.indent, y + font_ascent(r.font), r.text.c_str(), r.font);
+        int base = y + font_ascent(r.font);
+        if (r.marker != MARK_NONE) draw_list_marker(MARGIN + r.marker_x, base, r.font, r.marker, r.marker_text.c_str());
+        if (r.text.length()) draw_text(MARGIN + r.text_x, base, r.text.c_str(), r.font);
         y += r.h;
     }
     shown_first = first;
