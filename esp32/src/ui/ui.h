@@ -121,6 +121,40 @@ public:
 
 // Pages of text. Sections start with a header (a spaced-out label above a hairline, with
 // room above it); a field is a small label with its value below.
+// ---- Markdown lines (summaries) ----
+
+// What is drawn before the first line of a list item
+enum ListMarker : uint8_t { MARK_NONE, MARK_DOT, MARK_RING, MARK_BOX, MARK_BOX_DONE, MARK_TEXT };
+
+// One Markdown source line, ready to wrap and draw. Offsets are from the left margin;
+// the text and its wrapped lines start at text_x, so a list item has a hanging indent.
+struct MdLine {
+    String text;           // without the marker, ** and _..._
+    Font font;
+    ListMarker marker = MARK_NONE;
+    String marker_text;    // MARK_TEXT: "1." etc.
+    int marker_x = 0;
+    int text_x = 0;
+    bool heading = false;
+    bool blank = false;
+};
+
+// Reads Markdown line by line and keeps track of nested lists: an item indented more
+// than the one above is one level deeper, its marker below the text of its parent.
+class MdLines {
+public:
+    MdLines(Font body, int width) : body(body), width(width) {}
+    MdLine next(const String &raw);
+private:
+    struct Level { int col; int text_x; };
+    std::vector<Level> levels;
+    Font body;
+    int width;
+};
+
+// Draws a list marker with its left edge at x on the text baseline
+void draw_list_marker(int x, int baseline, Font font, ListMarker marker, const char *text = "");
+
 class TextView {
 public:
     int top = CONTENT_TOP;
@@ -146,6 +180,9 @@ private:
         uint8_t kind;
         uint8_t font;
         uint8_t space;    // SPACE: its height
+        uint8_t marker;   // LINE: a ListMarker before it (MARK_TEXT: text up to a tab)
+        uint8_t marker_x; // LINE: offsets from the margin (list items)
+        uint8_t text_x;
     };
     String text;
     std::vector<Entry> entries;
@@ -154,7 +191,8 @@ private:
     int current = 0;
     void paginate();
     int height(const Entry &e) const;
-    void push(Kind kind, const String &line, Font font = FONT_BODY, int space = 0);
+    void push(Kind kind, const String &line, Font font = FONT_BODY, int space = 0,
+              ListMarker marker = MARK_NONE, int marker_x = 0, int text_x = 0);
 };
 
 // A section header across the content width at y (its top); returns its height.
