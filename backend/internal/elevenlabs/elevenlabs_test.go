@@ -79,3 +79,21 @@ func TestSilence(t *testing.T) {
 		t.Fatalf("wav header %q, len %d", wav[:12], len(wav))
 	}
 }
+
+func TestParseRealtimeSpeakers(t *testing.T) {
+	ev, ok := parseRealtime([]byte(`{"message_type":"committed_transcript","segment_index":3,"text":"Hi."}`))
+	if !ok || ev.Type != "committed" || ev.Segment != 3 || ev.Text != "Hi." {
+		t.Fatalf("committed = %+v", ev)
+	}
+	ev, ok = parseRealtime([]byte(`{"message_type":"diarized_transcript","segment_index":3,"text":"Hi.","words":[{"text":"Hi.","start":1.5,"end":1.9,"type":"word","speaker_id":"speaker_1"},{"text":"x","type":"word","speaker_id":null}]}`))
+	if !ok || ev.Type != "diarized" || ev.Segment != 3 || len(ev.Words) != 2 || ev.Words[0].SpeakerID != "speaker_1" || ev.Words[0].Start != 1.5 || ev.Words[1].SpeakerID != "" {
+		t.Fatalf("diarized = %+v", ev)
+	}
+	ev, ok = parseRealtime([]byte(`{"message_type":"speakers_merged","from_speaker_id":"speaker_2","to_speaker_id":"speaker_0"}`))
+	if !ok || ev.Type != "merged" || ev.From != "speaker_2" || ev.To != "speaker_0" {
+		t.Fatalf("merged = %+v", ev)
+	}
+	if ev, _ := parseRealtime([]byte(`{"message_type":"partial_transcript","text":"H"}`)); ev.Segment != -1 {
+		t.Fatalf("partial = %+v", ev)
+	}
+}

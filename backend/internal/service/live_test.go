@@ -16,15 +16,19 @@ import (
 )
 
 // fakeRealtime transcribes every 250 ms chunk as the next word of words, and commits the
-// phrase on a commit.
+// phrase on a commit. After each commit it tells the phrase's speakers: speakers[i] is the
+// speaker of words[i] ("" or none: unknown).
 type fakeRealtime struct {
-	words  []string
-	events chan elevenlabs.RealtimeEvent
-	mu     sync.Mutex
-	phrase []string
-	sent   int
-	closed bool
-	lang   string
+	words    []string
+	speakers []string
+	events   chan elevenlabs.RealtimeEvent
+	mu       sync.Mutex
+	phrase   []string
+	ids      []string
+	seg      int
+	sent     int
+	closed   bool
+	lang     string
 }
 
 func (f *fakeRealtime) OpenRealtime(_ context.Context, _ string, language string) (elevenlabs.RealtimeSession, error) {
@@ -38,12 +42,29 @@ func (f *fakeRealtime) Send(_ context.Context, pcm []byte, commit bool) error {
 	defer f.mu.Unlock()
 	if len(pcm) > 0 && f.sent < len(f.words) {
 		f.phrase = append(f.phrase, f.words[f.sent])
+		id := ""
+		if f.sent < len(f.speakers) {
+			id = f.speakers[f.sent]
+		}
+		f.ids = append(f.ids, id)
 		f.sent++
 		f.events <- elevenlabs.RealtimeEvent{Type: "partial", Text: strings.Join(f.phrase, " ")}
 	}
 	if commit || len(f.phrase) == 2 {
-		f.events <- elevenlabs.RealtimeEvent{Type: "committed", Text: strings.Join(f.phrase, " ")}
-		f.phrase = nil
+		text := strings.Join(f.phrase, " ")
+		f.events <- elevenlabs.RealtimeEvent{Type: "committed", Text: text, Segment: f.seg}
+		if len(f.phrase) > 0 {
+			var words []elevenlabs.Word
+			for i, w := range f.phrase {
+				if i > 0 {
+					words = append(words, elevenlabs.Word{Text: " ", Type: "spacing", SpeakerID: f.ids[i]})
+				}
+				words = append(words, elevenlabs.Word{Text: w, Type: "word", Start: float64(i) * 0.25, SpeakerID: f.ids[i]})
+			}
+			f.events <- elevenlabs.RealtimeEvent{Type: "diarized", Text: text, Segment: f.seg, Words: words}
+			f.seg++
+		}
+		f.phrase, f.ids = nil, nil
 	}
 	return nil
 }

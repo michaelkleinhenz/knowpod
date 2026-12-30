@@ -32,6 +32,12 @@ type liveAnswer struct {
 	Title       string         `json:"title"`
 	Summary     string         `json:"summary"`
 	ActionItems []liveItemJSON `json:"actionItems"`
+	Speakers    []liveSpeaker  `json:"speakers"`
+}
+
+type liveSpeaker struct {
+	Label string `json:"label"`
+	Name  string `json:"name"`
 }
 
 type liveItemJSON struct {
@@ -81,7 +87,8 @@ func (s *AIService) LiveSummary(ctx context.Context, ownerID string, prev *recor
 	}
 	title, markdown, items := parseSummary(answer)
 	return &recording.Summary{Title: title, Markdown: markdown, Model: st.SummaryModel, Language: "auto",
-		ThemeID: th.ID, ThemeName: th.Name, ActionItems: items, CreatedAt: s.clock().UTC()}, nil
+		ThemeID: th.ID, ThemeName: th.Name, ActionItems: items, Speakers: parseSpeakers(answer, transcript),
+		CreatedAt: s.clock().UTC()}, nil
 }
 
 // liveSummaryInput is the user message of a running summary update: the previous answer and
@@ -104,9 +111,12 @@ func liveSummaryInput(prev *recording.Summary, transcript string, summarized int
 
 	var user strings.Builder
 	if prev != nil {
-		answer := liveAnswer{Title: prev.Title, Summary: prev.Markdown, ActionItems: []liveItemJSON{}}
+		answer := liveAnswer{Title: prev.Title, Summary: prev.Markdown, ActionItems: []liveItemJSON{}, Speakers: []liveSpeaker{}}
 		for _, it := range prev.ActionItems {
 			answer.ActionItems = append(answer.ActionItems, liveItemJSON{Text: it.Text, Owner: it.Owner, Due: it.Due})
+		}
+		for _, sp := range prev.Speakers {
+			answer.Speakers = append(answer.Speakers, liveSpeaker{Label: sp.Label, Name: sp.Name})
 		}
 		b, _ := json.Marshal(answer)
 		fmt.Fprintf(&user, "Your previous answer:\n%s\n\n", b)

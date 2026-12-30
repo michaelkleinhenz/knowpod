@@ -210,6 +210,11 @@ The summary is updated every 15 s or so once enough new text came in. The sessio
 kept on the server under (device, `recordingId`) for 30 days, so a device that loses the
 connection reconnects with the same `recordingId` and goes on where it stopped.
 
+The `committed` phrases carry no speaker. The server tells the speakers apart by their voices
+and keeps the saved transcript as `[m:ss] Speaker N: …` lines, like a transcribed upload, so
+the note's speakers can be named afterwards; the summary names the people it recognizes in
+the conversation.
+
 When every bit of the recording reached the server this way and the device got `done`, it
 creates the upload with `"liveComplete": true`. The note then takes the live transcript and
 summary as its own, and the audio is attached as usual; nothing is transcribed or summarized
