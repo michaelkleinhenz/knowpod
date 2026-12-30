@@ -226,7 +226,7 @@ public:
 #endif
 
 private:
-    enum Item { DEVICE_INFO, WIFI, ACCOUNT, LIVE, BLUETOOTH, SOUNDS, SLEEP, WEB, FLIP, LANGUAGE, FIRMWARE };
+    enum Item { DEVICE_INFO, WIFI, ACCOUNT, LIVE, BLUETOOTH, SOUNDS, LOCK, SLEEP, WEB, FLIP, LANGUAGE, FIRMWARE };
     ListView list;
     std::vector<Item> ids;
 
@@ -256,6 +256,9 @@ private:
 #endif
         add(BLUETOOTH, "Bluetooth transfer", ble_status());
         add(SOUNDS, "Recording sounds", T(config_sound_cues() ? "On" : "Off"));
+#ifdef HAS_3KEYS
+        add(LOCK, "Lock while recording", T(config_lock_while_recording() ? "On: double-click AI to unlock" : "Off"));
+#endif
         add(SLEEP, "Sleep after", sleep_name(config_sleep_minutes()));
         add(WEB, "Web access", web_active() ? web_url()
                                : String(T(config_web_enabled() ? "On (waiting for Wi-Fi)" : "Off")));
@@ -351,6 +354,11 @@ private:
         case SOUNDS:
             config_set_sound_cues(!config_sound_cues());
             if (config_sound_cues()) play_cue(CUE_START);  // let the user hear it
+            ui_dirty();
+            break;
+
+        case LOCK:
+            config_set_lock_while_recording(!config_lock_while_recording());
             ui_dirty();
             break;
 

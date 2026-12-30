@@ -11,3 +11,8 @@ void app_activity();
 // Starts a recording and shows the recording screen (or an error).
 void start_recording_from_ui();
 void stop_recording_from_ui();
+
+// Sticky: while recording, the screen and keys can be locked so the device can be handled
+// casually. Double-clicking the AI button unlocks (and locks again); it locks by itself
+// after a while without input. Always false on the other boards and when not recording.
+bool input_locked();

@@ -21,6 +21,7 @@ static const char DEFAULT_CONFIG[] = R"json({
   "web_password": "",
   "live": true,
   "flip_screen": false,
+  "lock_while_recording": true,
   "language": "en"
 })json";
 
@@ -138,6 +139,7 @@ bool config_bluetooth_enabled()      { Lock l; return doc["bluetooth"] | true; }
 String config_backend_token()        { Lock l; return doc["backend"]["token"] | ""; }
 bool config_live_enabled()           { Lock l; return doc["live"] | true; }
 bool config_flip_screen()            { Lock l; return doc["flip_screen"] | false; }
+bool config_lock_while_recording()   { Lock l; return doc["lock_while_recording"] | true; }
 String config_language()             { Lock l; return doc["language"] | "en"; }
 bool config_backend_enabled()        { return !config_backend_url().isEmpty() && !config_backend_token().isEmpty(); }
 
@@ -183,6 +185,7 @@ void config_set_bluetooth_enabled(bool on)           { Lock l; doc["bluetooth"] 
 
 void config_set_live_enabled(bool on)                { Lock l; doc["live"] = on; save_locked(); }
 void config_set_flip_screen(bool on)                 { Lock l; doc["flip_screen"] = on; save_locked(); }
+void config_set_lock_while_recording(bool on)        { Lock l; doc["lock_while_recording"] = on; save_locked(); }
 
 void config_set_language(const String &code)
 {
