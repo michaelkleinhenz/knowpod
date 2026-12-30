@@ -558,39 +558,3 @@ Screen *make_home()
     return new HomeScreen();
 #endif
 }
-
-// ============================================================
-// Sleep
-// ============================================================
-
-class SleepScreen : public Screen {
-public:
-    void draw() override
-    {
-#if SCREEN_H >= 400
-        draw_logo(SCREEN_W / 2, SCREEN_H / 2 - 50, 72);
-        draw_text_centered(SCREEN_H / 2 + 20, T("Sleeping"), FONT_BODY);
-        int pending = worker_pending_uploads();
-        if (pending)
-            draw_text_centered(SCREEN_H / 2 + 50,
-                               TN(pending, "%1 recording waiting for upload", "%1 recordings waiting for upload").c_str(), FONT_SMALL);
-#else
-        draw_logo(SCREEN_W / 2, SCREEN_H / 2 - 20, 22);
-        draw_text_centered(SCREEN_H / 2 + 14, T("Sleeping"), FONT_SMALL);
-#endif
-    }
-    void on_button(const ButtonEvent &) override {}
-    bool status_bar() override { return false; }
-#ifdef HAS_ROCKER
-    const char *hint() override { return "Press PWR or rocker to wake"; }
-#elif defined(HAS_3KEYS)
-    const char *hint() override { return "Press the AI button to wake"; }
-#else
-    const char *hint() override { return "Press PWR to wake"; }
-#endif
-};
-
-Screen *make_sleep()
-{
-    return new SleepScreen();
-}
