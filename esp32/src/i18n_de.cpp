@@ -61,6 +61,7 @@ extern const Translation TRANSLATIONS_DE[] = {
     {"PWR: select · Hold BOOT: sleep", "PWR: wählen · BOOT halten: Ruhezustand"},
     {"AI button: sleep", "KI-Taste: Ruhezustand"},
     {"Sleeping", "Ruhezustand"},
+    {"Sleeping since %1", "Ruhezustand seit %1"},
     {"Press PWR or rocker to wake", "PWR oder Wippe drücken zum Aufwecken"},
     {"Press the AI button to wake", "KI-Taste drücken zum Aufwecken"},
     {"Press PWR to wake", "PWR drücken zum Aufwecken"},
