@@ -708,7 +708,7 @@ curl -s -X DELETE -H "$ADMIN" $API/devices/<deviceId>
 ## Recorder firmware updates
 
 The knowpod recorders (reTerminal Sticky, Waveshare ePaper 3.97″ and 1.54″) update their
-firmware over Wi-Fi from the project's GitHub releases. Each release (a `desktop-v*` tag,
+firmware over Wi-Fi from the project's GitHub releases. Each release (a new `VERSION` on `main`, tagged `desktop-v*`,
 see `.github/workflows/desktop.yml`) carries, beside the merged images for flashing over
 USB, each board's app image (`knowpod-<version>-<board>-ota.bin`) and `firmware.json`,
 which lists the version and each image's size and SHA-256.
