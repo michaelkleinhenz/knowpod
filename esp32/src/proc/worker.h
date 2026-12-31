@@ -16,6 +16,12 @@ void worker_set_paused(bool paused);    // while recording (Wi-Fi is off then)
 
 void worker_retry(const String &id);    // resume a failed upload
 
+// Brings an uploaded recording's transcript.txt and summary.md up to date with its note in
+// knowpod (speakers named there, a transcript made after the upload), when Wi-Fi can be
+// reached. worker_text_generation() changes when such a request is through.
+void worker_fetch_text(const String &id);
+uint32_t worker_text_generation();
+
 // The app finished uploading a recording it read over Bluetooth (net/ble.h):
 // the upload is marked done as if the device had uploaded it itself.
 void worker_ble_uploaded(const String &id, const String &upload_id, const String &sha256, size_t size,

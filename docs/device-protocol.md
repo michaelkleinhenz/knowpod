@@ -202,6 +202,7 @@ The server sends JSON text messages:
 | `ready`     | `summary` (bool)   | The session runs; `summary` tells whether summaries follow  |
 | `partial`   | `text`             | The phrase being spoken, so far (replaced by the next one)  |
 | `committed` | `text`             | A finished phrase; append it to the transcript              |
+| `lines`     | `start`, `lines`   | The transcript as the note keeps it (see below)             |
 | `summary`   | `title`, `markdown`| The running summary of everything so far (replaces the last)|
 | `error`     | `text`             | The session failed and ends                                 |
 | `done`      |                    | After `stop`: the transcript and final summary are saved    |
@@ -213,13 +214,37 @@ connection reconnects with the same `recordingId` and goes on where it stopped.
 The `committed` phrases carry no speaker. The server tells the speakers apart by their voices
 and keeps the saved transcript as `[m:ss] Speaker N: …` lines, like a transcribed upload, so
 the note's speakers can be named afterwards; the summary names the people it recognizes in
-the conversation.
+the conversation. Whenever that transcript changes (a phrase is committed, its speakers are
+known, two speakers turn out to be one), the server sends `lines`: drop the device's lines
+from index `start` on and append `lines` (missing when there are none). Together they are
+exactly the note's transcript; a long change comes in several messages of at most about
+12 KB. On every new connection the server sends the whole transcript again from `start` 0.
+A device that gets `lines` should keep them as its transcript rather than the `committed`
+phrases.
 
 When every bit of the recording reached the server this way and the device got `done`, it
 creates the upload with `"liveComplete": true`. The note then takes the live transcript and
 summary as its own, and the audio is attached as usual; nothing is transcribed or summarized
 again. Without the flag (audio was lost while offline, or the session never finished) the
 upload is transcribed normally.
+
+## Reading a note's text
+
+```http
+GET /api/v1/device/recordings/{recordingId}/text
+Authorization: Bearer kpd_…
+```
+
+returns the transcript and summary of one of the device's recordings as its note has them
+now, so the device can show the same text as the app, including speakers named there later:
+
+```json
+{"recordingId": "20260926T101500Z-0042", "status": "summarized", "revision": 3,
+ "title": "Planning the release", "transcript": "[0:00] Anna: …", "summary": "## Key points…"}
+```
+
+`transcript` and `summary` are missing while the note doesn't have them yet. `404` when the
+server has no such recording from this device, or it is in the trash.
 
 ## Reference client logic
 

@@ -886,6 +886,7 @@ export const de: Translation = {
     namePlaceholder: 'Name',
     nameLabel: 'Name von {{label}}',
     useSuggestion: '„{{name}}“ übernehmen',
+    probably: 'vermutlich {{name}}',
     suggestionTitle: 'Der im Gespräch erkannte Name',
     resummarize: 'Neue Zusammenfassung mit den Namen erstellen',
     save: 'Namen speichern',

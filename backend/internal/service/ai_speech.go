@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,6 +65,7 @@ func elevenLabsTranscript(t *elevenlabs.Transcript) string {
 		return l
 	}
 
+	words := smoothSpeakers(t.Words)
 	var lines []string
 	var line strings.Builder
 	speaker, lineStart, sentenceEnd := "", 0.0, false
@@ -73,7 +75,7 @@ func elevenLabsTranscript(t *elevenlabs.Transcript) string {
 		}
 		line.Reset()
 	}
-	for _, w := range t.Words {
+	for _, w := range words {
 		if w.Type == "spacing" {
 			line.WriteString(w.Text)
 			continue
@@ -94,6 +96,53 @@ func elevenLabsTranscript(t *elevenlabs.Transcript) string {
 	}
 	flush()
 	return strings.Join(lines, "\n")
+}
+
+// maxSpeakerFlip is the most words a speaker change in the middle of a sentence may last
+// before it is taken for real; shorter ones are smoothed out (see smoothSpeakers).
+const maxSpeakerFlip = 2
+
+// maxFlipGap is the longest pause before such a run: after a longer one, someone else may
+// well have started.
+const maxFlipGap = 3.0 // seconds
+
+// smoothSpeakers gives the speaker before them to short runs of words that start in the
+// middle of a sentence: diarization sometimes flips the speaker for a word or two within one
+// person's sentence ("Yes. She | said | yes."), which would cut it into lines of single
+// words. A run starting after a sentence end, or lasting longer, keeps its speaker. Words
+// without a speaker are left as they are. words is not changed.
+func smoothSpeakers(words []elevenlabs.Word) []elevenlabs.Word {
+	out := slices.Clone(words)
+	prev, prevWord, prevStart := "", "", 0.0 // the run before: its speaker, last word and its start
+	for i := 0; i < len(out); {
+		if out[i].Type != "word" && out[i].Type != "" || out[i].SpeakerID == "" {
+			i++
+			continue
+		}
+		// The run of words of this speaker (spacing and sounds in between belong to it).
+		id, n, j, last := out[i].SpeakerID, 0, i, i
+		for ; j < len(out); j++ {
+			w := out[j]
+			if w.Type != "word" && w.Type != "" {
+				continue
+			}
+			if w.SpeakerID != id && w.SpeakerID != "" {
+				break
+			}
+			n, last = n+1, j
+		}
+		if prev != "" && id != prev && n <= maxSpeakerFlip && !endsSentence(prevWord) && out[i].Start-prevStart <= maxFlipGap {
+			for k := i; k <= last; k++ {
+				if out[k].SpeakerID != "" {
+					out[k].SpeakerID = prev
+				}
+			}
+			id = prev
+		}
+		prev, prevWord, prevStart = id, out[last].Text, out[last].Start
+		i = last + 1
+	}
+	return out
 }
 
 // endsSentence reports whether a word ends a sentence, also before closing quotes.

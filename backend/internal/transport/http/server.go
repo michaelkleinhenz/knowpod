@@ -200,6 +200,7 @@ func (s *Server) Router() http.Handler {
 			d.Patch("/uploads/{id}", s.handleAppendUpload)
 			d.Put("/uploads/{id}/highlights", s.handleSetHighlights)
 			d.Get("/live", s.handleLive)
+			d.Get("/device/recordings/{recordingId}/text", s.handleDeviceNoteText)
 		})
 
 		// --- webhooks from external services (authenticated by their signatures) ---

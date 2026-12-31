@@ -244,3 +244,74 @@ Step upload_highlights(const String &id, JsonDocument &meta)
     }
     return api_error(r, body);
 }
+
+// ============================================================
+// The note's text
+// ============================================================
+
+#ifdef BOARD_HAS_PSRAM
+#define NOTE_TEXT_LIMIT  (300 * 1024)
+#else
+#define NOTE_TEXT_LIMIT  (40 * 1024)    // the heap has no room for more
+#endif
+
+// Writes text to the recording's file unless the file already has it.
+static bool write_if_changed(const String &id, const char *name, const String &text)
+{
+    String path = recording_path(id, name);
+    fs::FS &fs = recordings_fs();
+    File f = fs.open(path, FILE_READ);
+    if (f) {
+        bool same = (size_t)f.size() == text.length();
+        if (same) {
+            char buf[512];
+            size_t pos = 0;
+            while (same && pos < text.length()) {
+                int n = f.read((uint8_t *)buf, min(sizeof(buf), text.length() - pos));
+                if (n <= 0 || memcmp(buf, text.c_str() + pos, n) != 0) same = false;
+                pos += n > 0 ? n : 0;
+            }
+        }
+        f.close();
+        if (same) return false;
+    }
+    f = fs.open(path, FILE_WRITE);
+    if (!f) return false;
+    size_t written = f.print(text);
+    f.close();
+    return written == text.length();
+}
+
+Step fetch_note_text(const String &id, bool &changed)
+{
+    changed = false;
+    String body;
+    bool too_long = false;
+    HttpResponse r = http_request(config_backend_url() + "/device/recordings/" + id + "/text", "GET",
+                                  auth_headers(), "", 0, nullptr, API_TIMEOUT_MS,
+                                  [&](const uint8_t *data, size_t len) {
+                                      if (body.length() + len > NOTE_TEXT_LIMIT) {
+                                          too_long = true;
+                                          return false;
+                                      }
+                                      body.concat((const char *)data, len);
+                                      return true;
+                                  });
+    if (r.status == 404) return {STEP_OK, ""};
+    if (too_long) return {STEP_FAILED, "text too long for the device"};
+    if (r.status != 200 || !r.complete) return {STEP_RETRY, r.status < 0 ? r.body : "HTTP " + String(r.status)};
+
+    JsonDocument doc;
+    if (deserializeJson(doc, body)) return {STEP_RETRY, "unreadable answer"};
+    body = String();  // free it before writing
+    String transcript = doc["transcript"] | "";
+    String summary = doc["summary"] | "";
+    String title = doc["title"] | "";
+    if (!transcript.isEmpty() && write_if_changed(id, "transcript.txt", transcript)) changed = true;
+    if (!summary.isEmpty()) {
+        if (!title.isEmpty()) summary = "# " + title + "\n\n" + summary;
+        if (write_if_changed(id, "summary.md", summary)) changed = true;
+    }
+    if (changed) recordings_touch();
+    return {STEP_OK, ""};
+}

@@ -79,10 +79,13 @@ func TestLiveSessionLabelsSpeakers(t *testing.T) {
 		audio <- make([]byte, liveChunk)
 	}
 	close(audio)
-	var committed []string
+	var committed, device []string
 	err := s.Run(context.Background(), dev1, "rec-1", audio, func(ev LiveEvent) error {
-		if ev.Type == "committed" {
+		switch ev.Type {
+		case "committed":
 			committed = append(committed, ev.Text)
+		case "lines":
+			device = append(device[:*ev.Start], ev.Lines...)
 		}
 		return nil
 	})
@@ -93,8 +96,13 @@ func TestLiveSessionLabelsSpeakers(t *testing.T) {
 	if got := strings.Join(SpeakerLabels(live.Transcript), ","); got != "Speaker 1,Speaker 2" {
 		t.Fatalf("transcript = %q", live.Transcript)
 	}
-	if !strings.Contains(live.Transcript, "Speaker 1: hello\n") || !strings.Contains(live.Transcript, "Speaker 1: kenobi") {
+	// A one-word speaker change in the middle of a phrase is smoothed out.
+	if live.Transcript != "[0:00] Speaker 1: hello there\n[0:01] Speaker 2: general kenobi" {
 		t.Fatalf("transcript = %q", live.Transcript)
+	}
+	// The device's copy, kept from the lines events, is the note's transcript.
+	if strings.Join(device, "\n") != live.Transcript {
+		t.Fatalf("device lines = %q", device)
 	}
 	// The device still gets the phrases as they are committed.
 	if strings.Join(committed, "/") != "hello there/general kenobi" {
@@ -140,5 +148,23 @@ func TestSummaryKeepsLiveSpeakerNames(t *testing.T) {
 	}
 	if len(fake.requests) != 0 || len(rec.Summary.Speakers) != 1 || rec.Summary.Speakers[0].Name != "Anna" {
 		t.Fatalf("summary = %+v, %d requests", rec.Summary, len(fake.requests))
+	}
+}
+
+func TestLiveLinesUpdate(t *testing.T) {
+	r := &liveRun{live: &recording.Live{Transcript: "a\nb"}}
+	evs := r.linesUpdate()
+	if len(evs) != 1 || *evs[0].Start != 0 || strings.Join(evs[0].Lines, ",") != "a,b" {
+		t.Fatalf("first = %+v", evs)
+	}
+	if evs := r.linesUpdate(); evs != nil {
+		t.Fatalf("unchanged = %+v", evs)
+	}
+	// Only the changed end is sent, in parts that fit a device's message.
+	long := strings.Repeat("x", liveLinesMax/2+10)
+	r.live.Transcript = "a\nB\n" + long + "\n" + long + "\n" + long
+	evs = r.linesUpdate()
+	if len(evs) != 3 || *evs[0].Start != 1 || len(evs[0].Lines) != 2 || *evs[1].Start != 3 || *evs[2].Start != 4 {
+		t.Fatalf("parts = %d %+v", len(evs), evs[0])
 	}
 }

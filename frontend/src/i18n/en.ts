@@ -884,6 +884,7 @@ export const en = {
     namePlaceholder: 'Name',
     nameLabel: 'Name of {{label}}',
     useSuggestion: 'Use “{{name}}”',
+    probably: 'probably {{name}}',
     suggestionTitle: 'The name recognized in the conversation',
     resummarize: 'Make a new summary with the names',
     save: 'Save names',

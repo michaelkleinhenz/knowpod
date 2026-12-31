@@ -76,6 +76,7 @@ func (l *liveSpeakers) diarize(segment int, words []elevenlabs.Word) bool {
 	}
 	p := &l.phrases[i]
 	p.diarized = true
+	words = smoothSpeakers(words)
 
 	// Words without a speaker belong to the speaker before them; at the start of the phrase
 	// that is the previous phrase's last speaker, or else the first one this phrase knows.

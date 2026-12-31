@@ -332,3 +332,35 @@ func (s *UploadService) lock(id string) *sync.Mutex {
 	_, _ = h.Write([]byte(id))
 	return &s.locks[h.Sum32()%uint32(len(s.locks))]
 }
+
+// NoteText is the transcript and summary of a device's recording as its note has them now,
+// for the device to show the same text as the app.
+type NoteText struct {
+	RecordingID string `json:"recordingId"`
+	Status      string `json:"status"`
+	// Revision changes whenever the note's text is changed (e.g. its speakers are named).
+	Revision   int64  `json:"revision"`
+	Title      string `json:"title,omitempty"`
+	Transcript string `json:"transcript,omitempty"`
+	Summary    string `json:"summary,omitempty"` // Markdown
+}
+
+// NoteText returns the text of the device's recording recordingID (the id the device
+// uploaded it with). A recording in the trash is not found.
+func (s *UploadService) NoteText(ctx context.Context, dev *device.Device, recordingID string) (*NoteText, error) {
+	rec, err := s.recs.GetByClientID(ctx, dev.ID, recordingID)
+	if err != nil {
+		return nil, err
+	}
+	if rec.DeletedAt != nil || rec.DeviceID != dev.ID {
+		return nil, ErrNotFound
+	}
+	out := &NoteText{RecordingID: rec.ClientID, Status: string(rec.Status), Revision: rec.Revision, Title: rec.Title}
+	if rec.Transcript != nil {
+		out.Transcript = rec.Transcript.Text
+	}
+	if rec.Summary != nil {
+		out.Title, out.Summary = rec.Summary.Title, rec.Summary.Markdown
+	}
+	return out, nil
+}

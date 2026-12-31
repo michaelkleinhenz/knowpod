@@ -208,12 +208,93 @@ static bool recording_has_file(const String &id, const char *name)
     return recordings_fs().exists(recording_path(id, name));
 }
 
-// Splits the transcript into paragraphs of readable length.
+// A transcript line as the note keeps it: "[1:05] Speaker 2: text", the time and the
+// speaker each optional.
+struct TranscriptLine {
+    String time;      // "1:05", or empty
+    String speaker;   // "Speaker 2", "Anna", or empty
+    String text;
+};
+
+static TranscriptLine parse_transcript_line(const String &line)
+{
+    TranscriptLine out;
+    int pos = 0;
+    int len = line.length();
+    while (pos < len && line[pos] == ' ') pos++;
+    if (pos < len && line[pos] == '[') {
+        int close = line.indexOf(']', pos);
+        bool time = close > pos + 1 && close - pos <= 10;
+        for (int i = pos + 1; time && i < close; i++)
+            if (!isdigit((unsigned char)line[i]) && line[i] != ':') time = false;
+        if (time) {
+            out.time = line.substring(pos + 1, close);
+            pos = close + 1;
+            while (pos < len && line[pos] == ' ') pos++;
+        }
+    }
+    // A label of up to 40 characters before ": " (as the server reads speakers)
+    int colon = line.indexOf(':', pos);
+    if (colon > pos && colon + 1 < len && line[colon + 1] == ' ') {
+        String label = line.substring(pos, colon);
+        bool ok = label.length() <= 60;   // bytes; names may have accents
+        for (size_t i = 0; ok && i < label.length(); i++)
+            if (label[i] == '[' || label[i] == ']' || label[i] == '\n') ok = false;
+        label.trim();
+        if (ok && !label.isEmpty()) {
+            out.speaker = label;
+            pos = colon + 2;
+        }
+    }
+    out.text = line.substring(pos);
+    out.text.trim();
+    return out;
+}
+
+// Whether the transcript names speakers at the start of its lines.
+static bool transcript_has_speakers(const String &text)
+{
+    int start = 0;
+    for (int n = 0; n < 20 && start < (int)text.length(); n++) {
+        int nl = text.indexOf('\n', start);
+        if (nl < 0) nl = text.length();
+        TranscriptLine l = parse_transcript_line(text.substring(start, nl));
+        if (!l.speaker.isEmpty() && !l.time.isEmpty()) return true;
+        start = nl + 1;
+    }
+    return false;
+}
+
+// Adds the transcript: with speakers, each turn under its speaker's name and start time (as
+// in the app); otherwise in paragraphs of readable length.
 static void add_transcript(TextView &view, const String &text)
 {
     view.reserve(text.length() + text.length() / 16);   // line breaks and paragraph gaps
     int start = 0;
     int len = text.length();
+    if (transcript_has_speakers(text)) {
+        String speaker;
+        bool first = true;
+        while (start < len) {
+            int nl = text.indexOf('\n', start);
+            if (nl < 0) nl = len;
+            TranscriptLine l = parse_transcript_line(text.substring(start, nl));
+            start = nl + 1;
+            if (l.text.isEmpty()) continue;
+            if (first || l.speaker != speaker) {
+                if (!first) view.add_space(14);
+                String head = l.speaker.isEmpty() ? String("?") : l.speaker;
+                if (!l.time.isEmpty()) head += "  " + l.time;
+                view.add(head, FONT_BOLD);
+                speaker = l.speaker;
+                first = false;
+            } else {
+                view.add_space(4);
+            }
+            view.add(l.text);
+        }
+        return;
+    }
     while (start < len) {
         int end = len;
         int nl = text.indexOf('\n', start);
@@ -236,11 +317,57 @@ static void add_transcript(TextView &view, const String &text)
     }
 }
 
+// The start of a transcript for a preview: "Speaker 1: Hello. Speaker 2: Hi ..." without
+// the time stamps.
+static String transcript_preview(const String &text, size_t max)
+{
+    String out;
+    String speaker;
+    int start = 0;
+    while (start < (int)text.length() && out.length() < max + 64) {
+        int nl = text.indexOf('\n', start);
+        if (nl < 0) nl = text.length();
+        TranscriptLine l = parse_transcript_line(text.substring(start, nl));
+        start = nl + 1;
+        if (l.text.isEmpty()) continue;
+        if (!out.isEmpty()) out += l.speaker != speaker ? "\n" : " ";
+        if (!l.speaker.isEmpty() && l.speaker != speaker) out += l.speaker + ": ";
+        speaker = l.speaker;
+        out += l.text;
+    }
+    if (out.length() > max) {
+        int cut = out.lastIndexOf(' ', max);
+        out.remove(cut > 0 ? cut : max);
+        out += "...";
+    }
+    return out;
+}
+
 // The full transcript or summary of a recording, page by page.
 class NoteTextScreen : public Screen {
 public:
-    NoteTextScreen(const String &id, bool transcript) : transcript(transcript)
+    NoteTextScreen(const String &id, bool transcript) : id(id), transcript(transcript)
     {
+        load();
+        // Show the note's current text (speakers named in knowpod, ...) once it arrives
+        text_generation = worker_text_generation();
+        worker_fetch_text(id);
+    }
+
+    void tick() override
+    {
+        if (text_generation != worker_text_generation()) {
+            text_generation = worker_text_generation();
+            int page = view.page();
+            load();
+            view.set_page(min(page, view.pages() - 1));
+            ui_dirty();
+        }
+    }
+
+    void load()
+    {
+        view.clear();
         RecordingInfo info;
         if (recording_info(id, info)) name = recording_display_title(info, COMPACT_DATES);
         bool truncated = false;
@@ -300,9 +427,11 @@ public:
 #endif
 
 private:
+    String id;
     bool transcript;
     String name;
     TextView view;
+    uint32_t text_generation = 0;
 };
 
 // ============================================================
@@ -354,6 +483,13 @@ public:
 
     void tick() override
     {
+        // The note's text arrived from knowpod
+        if (text_generation != worker_text_generation()) {
+            text_generation = worker_text_generation();
+            reload = true;
+            ui_dirty();
+            return;
+        }
         // Follow the upload of this recording
         Transfer transfer = current_transfer();
         if (transfer.id == id && transfer.percent >= 0) {
@@ -391,6 +527,8 @@ private:
     bool reload = false;
     bool has_summary = false;
     bool has_transcript = false;
+    bool fetch_requested = false;
+    uint32_t text_generation = 0;
 
     void load()
     {
@@ -419,11 +557,18 @@ private:
             view.add_field("Lost audio", TF("%1 s (SD card too slow)", String(meta["dropped_s"] | 0.0f, 1)));
         if (meta["recovered"] | false) view.add(T("Recovered after a power loss."), FONT_SMALL);
 
+        if (info.upload == "done" && !fetch_requested) {
+            // Show the note's text as it is in knowpod now
+            fetch_requested = true;
+            text_generation = worker_text_generation();
+            worker_fetch_text(id);
+        }
+
         String live = meta["live"] | "";
         has_summary = recording_has_file(id, "summary.md");
         has_transcript = recording_has_file(id, "transcript.txt");
         if (has_summary || !live.isEmpty()) {
-            view.add_header("Live summary");
+            view.add_header("Summary");
             if (live == "complete") view.add(T("Transcript complete: the note uses it, no new transcription."), FONT_SMALL);
             else if (live == "partial") view.add(T("Transcript incomplete: the upload is transcribed as usual."), FONT_SMALL);
             if (has_summary) {
@@ -436,13 +581,9 @@ private:
         if (has_transcript) {
             // A preview; the whole transcript has its own screen
             bool truncated;
-            String text = read_text_file(recording_path(id, "transcript.txt"), TRANSCRIPT_PREVIEW + 64, truncated);
-            if (text.length() > TRANSCRIPT_PREVIEW || truncated) {
-                int cut = text.lastIndexOf(' ', TRANSCRIPT_PREVIEW);
-                text.remove(cut > 0 ? cut : TRANSCRIPT_PREVIEW);
-                text += "...";
-            }
-            view.add_header("Live transcript");
+            String text = transcript_preview(read_text_file(recording_path(id, "transcript.txt"), TRANSCRIPT_PREVIEW * 2, truncated),
+                                             TRANSCRIPT_PREVIEW);
+            view.add_header("Transcript");
             view.add(text);
             view.add_space(12);
             view.add(read_hint(), FONT_SMALL);
