@@ -1432,6 +1432,55 @@ a {
   color: var(--color-primary-text);
 }
 
+/* A speaker's turn in the transcript: the name over the lines, in the speaker's color */
+.speaker-turn {
+  --speaker-color: var(--color-primary-text);
+  margin: 0 0 0.9rem;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--speaker-color);
+}
+
+.speaker-turn p {
+  margin: 0 0 0.3rem;
+}
+
+.speaker-turn-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.5rem;
+  margin-bottom: 0.15rem;
+}
+
+.speaker-turn .speaker {
+  color: var(--speaker-color);
+}
+
+.speaker-guess {
+  font-size: 0.85rem;
+  color: var(--color-muted);
+  font-style: italic;
+}
+
+.speaker-turn.c0 { --speaker-color: #2563eb; }
+.speaker-turn.c1 { --speaker-color: #c2410c; }
+.speaker-turn.c2 { --speaker-color: #15803d; }
+.speaker-turn.c3 { --speaker-color: #9333ea; }
+.speaker-turn.c4 { --speaker-color: #be185d; }
+.speaker-turn.c5 { --speaker-color: #0f766e; }
+
+:root[data-theme='dark'] .speaker-turn.c0 { --speaker-color: #7aa7ff; }
+:root[data-theme='dark'] .speaker-turn.c1 { --speaker-color: #fb923c; }
+:root[data-theme='dark'] .speaker-turn.c2 { --speaker-color: #4ade80; }
+:root[data-theme='dark'] .speaker-turn.c3 { --speaker-color: #c084fc; }
+:root[data-theme='dark'] .speaker-turn.c4 { --speaker-color: #f472b6; }
+:root[data-theme='dark'] .speaker-turn.c5 { --speaker-color: #2dd4bf; }
+
+.time-link-small {
+  font-size: 0.72rem;
+  opacity: 0.75;
+}
+
 .source audio {
   width: 100%;
   margin-bottom: 1rem;

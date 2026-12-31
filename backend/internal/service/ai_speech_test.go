@@ -181,3 +181,21 @@ func TestTestElevenLabs(t *testing.T) {
 		t.Fatalf("stored key: %v %v", err, speech.checked)
 	}
 }
+
+func TestSmoothSpeakers(t *testing.T) {
+	// "She | said" flips in the middle of a sentence and goes back: one speaker. "What's |
+	// that?" is one question. "Yes." after a sentence end is a real answer.
+	in := words(
+		"Yes.", 0.0, "a", "She", 0.5, "a", "said", 0.8, "b", "yes.", 1.0, "a",
+		"What's", 2.0, "c", "that?", 2.3, "a",
+		"Yes.", 3.0, "b", "And", 4.0, "b", "on", 4.5, "b", "and", 5.0, "b",
+	)
+	got := elevenLabsTranscript(&elevenlabs.Transcript{Words: in})
+	want := "[0:00] Speaker 1: Yes. She said yes.\n[0:02] Speaker 2: What's that?\n[0:03] Speaker 3: Yes. And on and"
+	if got != want {
+		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
+	if in[4].SpeakerID != "b" {
+		t.Fatal("the words were changed")
+	}
+}

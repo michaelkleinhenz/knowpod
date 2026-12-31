@@ -1,4 +1,4 @@
-import { lazy, ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, Recording } from '../api/client';
@@ -47,38 +47,87 @@ const POLL_MS = 5_000;
 // TIME matches a line's time stamp: [m:ss] or [h:mm:ss], also "[0:3]" as models sometimes write it.
 const TIME = /^\[(?:(\d{1,2}):)?(\d{1,3}):(\d{1,2})\]\s*/;
 
-// Transcript shows the transcript line by line. Time stamps ("[1:05]") become buttons that
-// play the audio from there; speaker labels ("Speaker 1:") are set off.
-function Transcript({ text, onSeek }: { text: string; onSeek: (ms: number) => void }) {
+// SPEAKER_COLORS is how many speaker colors the styles define (.speaker-turn.c0 …).
+const SPEAKER_COLORS = 6;
+
+type TranscriptLine = { ms: number | null; speaker: string | null; text: string };
+
+// parseTranscript reads the transcript's lines: "[1:05] Speaker 2: text", the time stamp and
+// the speaker label each optional.
+function parseTranscript(text: string): TranscriptLine[] {
+  const out: TranscriptLine[] = [];
+  for (const raw of text.split('\n')) {
+    if (!raw.trim()) continue;
+    let line = raw;
+    let ms: number | null = null;
+    const ts = TIME.exec(line);
+    if (ts) {
+      ms = ((Number(ts[1] ?? 0) * 60 + Number(ts[2])) * 60 + Number(ts[3])) * 1000;
+      line = line.slice(ts[0].length);
+    }
+    const m = /^([^:\n[\]]{1,40}):\s(.*)$/.exec(line);
+    out.push(m ? { ms, speaker: m[1].trim(), text: m[2] } : { ms, speaker: null, text: line.trim() });
+  }
+  return out;
+}
+
+// Transcript shows who said what: the lines of each speaker's turn under the speaker's name,
+// each speaker in a color of its own, with the name the summary recognized for a speaker who
+// still has a label ("Speaker 2 · probably Anna"). Time stamps ("[1:05]") become buttons that
+// play the audio from there.
+function Transcript({ text, suggestions, onSeek }: { text: string; suggestions?: { label: string; name: string }[]; onSeek: (ms: number) => void }) {
   const { t } = useTranslation();
+  const lines = parseTranscript(text);
+  const order: string[] = [];
+  for (const l of lines) if (l.speaker && !order.includes(l.speaker)) order.push(l.speaker);
+  const recognized = new Map((suggestions ?? []).map((s) => [s.label, s.name]));
+  const turns: { speaker: string | null; lines: TranscriptLine[] }[] = [];
+  for (const l of lines) {
+    const last = turns[turns.length - 1];
+    if (last && last.speaker === l.speaker) last.lines.push(l);
+    else turns.push({ speaker: l.speaker, lines: [l] });
+  }
+  const time = (ms: number | null, small = false) =>
+    ms === null ? null : (
+      <button
+        type="button"
+        className={small ? 'time-link time-link-small' : 'time-link'}
+        title={t('conversation.playFrom', { time: formatClock(ms) })}
+        onClick={() => onSeek(ms)}
+      >
+        {formatClock(ms)}
+      </button>
+    );
   return (
     <div className="transcript">
-      {text.split('\n').map((raw, i) => {
-        if (!raw.trim()) return <br key={i} />;
-        let line = raw;
-        let time: ReactNode = null;
-        const ts = TIME.exec(line);
-        if (ts) {
-          const ms = ((Number(ts[1] ?? 0) * 60 + Number(ts[2])) * 60 + Number(ts[3])) * 1000;
-          line = line.slice(ts[0].length);
-          time = (
-            <button type="button" className="time-link" title={t('conversation.playFrom', { time: formatClock(ms) })} onClick={() => onSeek(ms)}>
-              {formatClock(ms)}
-            </button>
-          );
+      {turns.map((turn, i) => {
+        if (!turn.speaker) {
+          return turn.lines.map((l, j) => (
+            <p key={`${i}-${j}`}>
+              {time(l.ms)} {l.text}
+            </p>
+          ));
         }
-        const m = /^([^:]{1,40}):\s(.*)$/.exec(line);
+        const name = recognized.get(turn.speaker);
         return (
-          <p key={i}>
-            {time}
-            {m ? (
-              <>
-                <span className="speaker">{m[1]}</span> {m[2]}
-              </>
-            ) : (
-              line
-            )}
-          </p>
+          <section key={i} className={`speaker-turn c${order.indexOf(turn.speaker) % SPEAKER_COLORS}`}>
+            <div className="speaker-turn-head">
+              <span className="speaker">{turn.speaker}</span>
+              {name && (
+                <span className="speaker-guess" title={t('speakers.suggestionTitle')}>
+                  {t('speakers.probably', { name })}
+                </span>
+              )}
+              {time(turn.lines[0].ms)}
+            </div>
+            {turn.lines.map((l, j) => (
+              <p key={j}>
+                {j > 0 && time(l.ms, true)}
+                {j > 0 && ' '}
+                {l.text}
+              </p>
+            ))}
+          </section>
         );
       })}
     </div>
@@ -866,7 +915,7 @@ function NoteBody({ rec, aiReady, aiWriting, tab, setTab, setRec, reload, create
                   </div>
                 )}
                 {rec.transcript.text ? (
-                  <Transcript text={rec.transcript.text} onSeek={seekTo} />
+                  <Transcript text={rec.transcript.text} suggestions={rec.summary?.speakers} onSeek={seekTo} />
                 ) : (
                   <p className="muted">{t('conversation.noSpeech')}</p>
                 )}

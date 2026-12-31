@@ -124,3 +124,14 @@ func (s *Server) handleAppendUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	writeUpload(w, http.StatusOK, up)
 }
+
+// handleDeviceNoteText returns the transcript and summary of one of the device's recordings
+// as the note has them now, so the device shows the same text as the app.
+func (s *Server) handleDeviceNoteText(w http.ResponseWriter, r *http.Request) {
+	text, err := s.uploads.NoteText(r.Context(), deviceFrom(r.Context()), chi.URLParam(r, "recordingId"))
+	if err != nil {
+		s.writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, text)
+}

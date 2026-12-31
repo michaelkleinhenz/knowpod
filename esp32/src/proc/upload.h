@@ -35,3 +35,8 @@ bool sha256_file(File &f, String &hex);
 // Sends the highlights of an already uploaded recording (uploaded before
 // highlights were supported). Sets meta["upload"]["highlights_synced"].
 Step upload_highlights(const String &id, JsonDocument &meta);
+
+// Fetches the note's transcript and summary from the backend, as the app shows them, and
+// keeps them as the recording's transcript.txt and summary.md. `changed` tells whether a
+// file was written. A recording the backend doesn't have (any more) is left as it is.
+Step fetch_note_text(const String &id, bool &changed);

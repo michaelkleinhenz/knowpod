@@ -20,7 +20,7 @@
 
 // Requests from other tasks, handled by the worker task
 struct Command {
-    enum Type : uint8_t { RETRY, BLE_UPLOADED } type;
+    enum Type : uint8_t { RETRY, BLE_UPLOADED, FETCH_TEXT } type;
     char id[65];
     // BLE_UPLOADED
     char upload_id[65];
@@ -40,6 +40,8 @@ static volatile int progress = -1; // percent of the file being sent, -1 when no
 static volatile uint32_t retry_at = 0;
 static uint32_t backoff_ms = 0;
 static std::atomic<uint32_t> generation{0};
+static std::atomic<uint32_t> text_generation{0};
+static String fetch_id;   // a recording whose note text was asked for (worker task only)
 static String status, status_short, current_id;
 
 namespace {  // file-local: each file's Lock guards its own mutex
@@ -66,6 +68,10 @@ static void set_status(const String &full, const String &brief, const String &id
 
 static void apply_command(const Command &cmd)
 {
+    if (cmd.type == Command::FETCH_TEXT) {
+        fetch_id = cmd.id;
+        return;
+    }
     JsonDocument meta;
     if (!recording_load_meta(cmd.id, meta)) return;
     if (cmd.type == Command::RETRY) {
@@ -100,6 +106,31 @@ void worker_retry(const String &id)
     strlcpy(cmd.id, id.c_str(), sizeof(cmd.id));
     xQueueSend(commands, &cmd, 0);
     worker_kick();
+}
+
+void worker_fetch_text(const String &id)
+{
+    if (!config_backend_enabled()) return;
+    Command cmd = {Command::FETCH_TEXT};
+    strlcpy(cmd.id, id.c_str(), sizeof(cmd.id));
+    xQueueSend(commands, &cmd, 0);
+    worker_kick();
+}
+
+uint32_t worker_text_generation() { return text_generation; }
+
+// Brings the recording's transcript and summary up to date with its note, if Wi-Fi can be
+// reached.
+static void fetch_text(const String &id)
+{
+    RecordingInfo info;
+    if (!recording_info(id, info) || info.upload != "done" || !config_backend_enabled()) return;
+    if (!wifi_connect()) return;
+    bool changed = false;
+    Step step = fetch_note_text(id, changed);
+    if (step.result != STEP_OK) Serial.printf("[worker] note text of %s: %s\n", id.c_str(), step.error.c_str());
+    else if (changed) Serial.printf("[worker] note text of %s updated\n", id.c_str());
+    text_generation++;  // also without a change: the screen stops waiting
 }
 
 void worker_ble_uploaded(const String &id, const String &upload_id, const String &sha256, size_t size,
@@ -221,6 +252,12 @@ static void worker_task(void *)
 
         Command cmd;
         while (xQueueReceive(commands, &cmd, 0) == pdTRUE) apply_command(cmd);
+        if (!fetch_id.isEmpty()) {
+            String id = fetch_id;
+            fetch_id = "";
+            fetch_text(id);
+            idle_since = millis();
+        }
 
         RecordingInfo next;
         bool has_file;

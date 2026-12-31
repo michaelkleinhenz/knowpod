@@ -395,6 +395,8 @@ paths:
         `{"type":"ready","summary":true}` once the session runs (`summary` tells whether a
         running summary follows), `{"type":"partial","text":…}` for the phrase being spoken,
         `{"type":"committed","text":…}` for a finished phrase,
+        `{"type":"lines","start":…,"lines":[…]}` with the transcript as the note keeps it
+        (`[m:ss] Speaker N: …` lines; replace the lines from `start` on),
         `{"type":"summary","title":…,"markdown":…}` for the running summary of everything
         said so far, `{"type":"error","text":…}` before it gives up, and `{"type":"done"}`
         after `stop`, once the transcript and the final summary are saved.
@@ -417,6 +419,38 @@ paths:
         "503":
           description: Live transcripts are not available on this server
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /device/recordings/{recordingId}/text:
+    get:
+      tags: ["Device uploads"]
+      summary: The transcript and summary of a recording's note
+      description: |
+        The transcript and summary of one of the device's recordings as its note has them now
+        (speakers named in the app included), so the device shows the same text as the app.
+        `transcript` and `summary` are left out while the note doesn't have them yet.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - name: recordingId
+          in: path
+          required: true
+          schema: { type: string }
+          description: The recording's ID, as in `POST /uploads`
+      responses:
+        "200":
+          description: The note's text
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recordingId: { type: string }
+                  status: { type: string }
+                  revision: { type: integer }
+                  title: { type: string }
+                  transcript: { type: string }
+                  summary: { type: string, description: Markdown }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
 
   /me/pocket:
     get:

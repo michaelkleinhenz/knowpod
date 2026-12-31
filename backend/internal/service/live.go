@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -40,15 +41,22 @@ var liveDiarizeWait = 5 * time.Second
 // LiveEvent is a message to the device.
 type LiveEvent struct {
 	// Type is "ready" (the session runs; Summary tells whether summaries come), "partial"
-	// (the current phrase so far), "committed" (a finished phrase), "summary" (the running
-	// summary: Title and Markdown), "error" (Text says what failed; the session ends) or
-	// "done" (after the device stopped: everything is saved).
-	Type     string `json:"type"`
-	Text     string `json:"text,omitempty"`
-	Title    string `json:"title,omitempty"`
-	Markdown string `json:"markdown,omitempty"`
-	Summary  bool   `json:"summary,omitempty"`
+	// (the current phrase so far), "committed" (a finished phrase), "lines" (the transcript
+	// as the note keeps it, with speakers: Lines replace the device's lines from Start on),
+	// "summary" (the running summary: Title and Markdown), "error" (Text says what failed;
+	// the session ends) or "done" (after the device stopped: everything is saved).
+	Type     string   `json:"type"`
+	Text     string   `json:"text,omitempty"`
+	Title    string   `json:"title,omitempty"`
+	Markdown string   `json:"markdown,omitempty"`
+	Summary  bool     `json:"summary,omitempty"`
+	Start    *int     `json:"start,omitempty"`
+	Lines    []string `json:"lines,omitempty"`
 }
+
+// liveLinesMax bounds the text of one "lines" event, so a device can take it whole; more
+// lines go out in several events.
+const liveLinesMax = 12 * 1024
 
 // RealtimeSpeech opens streaming transcriptions.
 type RealtimeSpeech interface {
@@ -98,6 +106,8 @@ type liveRun struct {
 	summarizedSeg int
 	// baseSummarized is SummarizedChars when this connection started.
 	baseSummarized int
+	// sentLines are the transcript lines the device was sent on this connection.
+	sentLines      []string
 	summarizing    bool
 	lastSummary    time.Time
 	summaryEnabled bool
@@ -147,6 +157,10 @@ func (s *LiveService) Run(ctx context.Context, dev *device.Device, clientID stri
 	if err := r.send(LiveEvent{Type: "ready", Summary: r.summaryEnabled}); err != nil {
 		return err
 	}
+	r.mu.Lock()
+	lines := r.linesUpdate()
+	r.mu.Unlock()
+	r.sendAll(lines)
 	if live.Summary != nil {
 		r.send(LiveEvent{Type: "summary", Title: live.Summary.Title, Markdown: live.Summary.Markdown})
 	}
@@ -275,15 +289,18 @@ func (r *liveRun) commit(ctx context.Context, segment int, text string) {
 	r.mu.Lock()
 	start := r.phraseStartMs
 	r.phraseStartMs = r.live.AudioMs
+	var lines []LiveEvent
 	if text != "" {
 		r.speakers.commit(segment, start, text)
 		r.render()
+		lines = r.linesUpdate()
 	}
 	r.mu.Unlock()
 	if text == "" {
 		return
 	}
 	r.send(LiveEvent{Type: "committed", Text: text})
+	r.sendAll(lines)
 	r.save(ctx)
 }
 
@@ -291,11 +308,14 @@ func (r *liveRun) commit(ctx context.Context, segment int, text string) {
 func (r *liveRun) diarize(ctx context.Context, segment int, words []elevenlabs.Word) {
 	r.mu.Lock()
 	changed := r.speakers.diarize(segment, words)
+	var lines []LiveEvent
 	if changed {
 		r.render()
+		lines = r.linesUpdate()
 	}
 	r.mu.Unlock()
 	if changed {
+		r.sendAll(lines)
 		r.save(ctx)
 	}
 }
@@ -305,8 +325,45 @@ func (r *liveRun) merge(ctx context.Context, from, to string) {
 	r.mu.Lock()
 	r.speakers.merge(from, to)
 	r.render()
+	lines := r.linesUpdate()
 	r.mu.Unlock()
+	r.sendAll(lines)
 	r.save(ctx)
+}
+
+// linesUpdate returns the "lines" events that bring the device's transcript up to date with
+// live.Transcript, and records them as sent. Called with mu held.
+func (r *liveRun) linesUpdate() []LiveEvent {
+	var lines []string
+	if r.live.Transcript != "" {
+		lines = strings.Split(r.live.Transcript, "\n")
+	}
+	start := 0
+	for start < len(lines) && start < len(r.sentLines) && lines[start] == r.sentLines[start] {
+		start++
+	}
+	if start == len(lines) && start == len(r.sentLines) {
+		return nil
+	}
+	r.sentLines = lines
+	var evs []LiveEvent
+	for i := start; i < len(lines) || len(evs) == 0; {
+		j, size := i, 0
+		for j < len(lines) && (j == i || size+len(lines[j]) <= liveLinesMax) {
+			size += len(lines[j]) + 1
+			j++
+		}
+		at := i
+		evs = append(evs, LiveEvent{Type: "lines", Start: &at, Lines: slices.Clone(lines[i:j])})
+		i = j
+	}
+	return evs
+}
+
+func (r *liveRun) sendAll(evs []LiveEvent) {
+	for _, ev := range evs {
+		r.send(ev)
+	}
 }
 
 // undiarized reports whether a committed phrase still waits for its speakers.

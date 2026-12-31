@@ -88,6 +88,16 @@ func TestDeviceUploadEndToEnd(t *testing.T) {
 		t.Fatalf("audio: %d", res.StatusCode)
 	}
 
+	// The device reads the note's text by its own recording id; other ids aren't found.
+	var text service.NoteText
+	if res := dev.do("GET", "/api/v1/device/recordings/"+create.RecordingID+"/text", nil, nil, &text); res.StatusCode != 200 ||
+		text.RecordingID != create.RecordingID || text.Status != string(recording.StatusStored) {
+		t.Fatalf("note text: %d %+v", res.StatusCode, text)
+	}
+	if res := dev.do("GET", "/api/v1/device/recordings/nope/text", nil, nil, nil); res.StatusCode != 404 {
+		t.Fatalf("unknown recording text: %d", res.StatusCode)
+	}
+
 	// Rotating the token and removing the device lock the old credentials out.
 	var rotated registerDeviceResponse
 	if res := admin.do("POST", "/api/v1/devices/"+reg.Device.ID+"/token", nil, nil, &rotated); res.StatusCode != 200 || rotated.Token == reg.Token {

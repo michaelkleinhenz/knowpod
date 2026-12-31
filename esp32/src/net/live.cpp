@@ -365,6 +365,39 @@ private:
 // ============================================================
 
 static String full_transcript;   // everything committed, saved to transcript.txt
+// The transcript as the note keeps it ("[0:05] Speaker 1: ..." lines), from the server's
+// "lines" events; once there are some, they replace the committed phrases
+static std::vector<String> note_lines;
+static bool have_lines = false;
+
+// The newest end of the note's lines for the screen: a line per speaker turn with the
+// speaker's name, without time stamps.
+static String screen_tail()
+{
+    String out;
+    String speaker;
+    size_t first = note_lines.size();
+    size_t chars = 0;
+    while (first > 0 && chars < TAIL_CHARS) chars += note_lines[--first].length();
+    for (size_t i = first; i < note_lines.size(); i++) {
+        String line = note_lines[i];
+        if (line.startsWith("[")) {
+            int close = line.indexOf("] ");
+            if (close > 0 && close < 12) line.remove(0, close + 2);
+        }
+        String who;
+        int colon = line.indexOf(": ");
+        if (colon > 0 && colon <= 60 && line.indexOf('[') < 0) {
+            who = line.substring(0, colon);
+            line.remove(0, colon + 2);
+        }
+        if (!out.isEmpty()) out += who != speaker ? "\n" : " ";
+        if (!who.isEmpty() && who != speaker) out += who + ": ";
+        speaker = who;
+        out += line;
+    }
+    return out;
+}
 
 static void handle_message(const String &msg, bool &done, bool &failed)
 {
@@ -377,9 +410,27 @@ static void handle_message(const String &msg, bool &done, bool &failed)
         view.summaries = doc["summary"] | false;
     } else if (type == "partial") {
         view.partial = text;
+    } else if (type == "lines") {
+        size_t start = doc["start"] | 0;
+        if (start > note_lines.size()) return;   // missed some; the next connection resends all
+        note_lines.resize(start);
+        for (JsonVariantConst l : doc["lines"].as<JsonArrayConst>()) note_lines.push_back(l.as<String>());
+        have_lines = true;
+        full_transcript = "";
+        for (size_t i = 0; i < note_lines.size(); i++) {
+            if (i) full_transcript += '\n';
+            full_transcript += note_lines[i];
+        }
+        view.transcript = screen_tail();
     } else if (type == "committed") {
         text.trim();
         if (text.isEmpty()) return;
+        if (have_lines) {
+            // The lines with this phrase follow right after
+            view.partial = "";
+            generation++;
+            return;
+        }
         if (!full_transcript.isEmpty()) full_transcript += ' ';
         full_transcript += text;
         if (!view.transcript.isEmpty()) view.transcript += ' ';
@@ -584,6 +635,8 @@ void live_start(const String &recording_id)
         view = LiveView();
         rec_id = recording_id;
         full_transcript = "";
+        note_lines.clear();
+        have_lines = false;
         generation++;
     }
     ring_clear();
